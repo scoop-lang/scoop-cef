@@ -1,4 +1,4 @@
-package scoop.ui.cef
+package scoop.ui.webview
 
 import scoop.graphics.Image
 import scoop.graphics.RasterSurface

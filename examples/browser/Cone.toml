@@ -15,7 +15,7 @@ path = "src"
 "scoop:scoop.std" = "0.1.2"
 "scoop:scoop.asyncio" = "0.1.10"
 "scoop:scoop.cef" = { version = "0.1.0", path = "../../scoop.cef" }
-"scoop:scoop.ui.cef" = { version = "0.1.0", path = "../../scoop.ui.cef" }
+"scoop:scoop.ui.webview" = { version = "0.1.0", path = "../../scoop.ui.webview" }
 "scoop:scoop.graphics" = "0.1.12"
 "scoop:scoop.json" = "0.1.4"
 "scoop:scoop.platform" = "0.1.9"

@@ -7,7 +7,7 @@ import scoop.platform.time.MonotonicTimeSource
 import scoop.time.Duration
 import scoop.ui.UiHost
 import scoop.ui.UiWindow
-import scoop.ui.cef.*
+import scoop.ui.webview.*
 import scoop.window.*
 
 // Dispatch at the same boundary as native window events. Use DevTools only to

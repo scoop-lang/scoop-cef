@@ -18,7 +18,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.9",
     "scoop:scoop.std:0.1.2",
     "scoop:scoop.surface:0.1.11",
-    "scoop:scoop.ui.cef:0.1.0",
+    "scoop:scoop.ui.webview:0.1.0",
     "scoop:scoop.ui:0.1.9",
     "scoop:scoop.window.asyncio:0.1.3",
     "scoop:scoop.window:0.1.10",
@@ -252,7 +252,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.5.tar.zst"
 sha256 = "24fa4e4aed7af5c10fde28316985590d16374e5c95d2c0bc3c16a8aa45a83946"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.cef:0.1.0"
+coordinate = "scoop:scoop.ui.webview:0.1.0"
 kind = "library"
 dependencies = [
     "scoop:scoop.cef:0.1.0",
@@ -269,7 +269,7 @@ test-dependencies = []
 
 [resolutions.nodes.source]
 kind = "path"
-path = "scoop.ui.cef"
+path = "scoop.ui.webview"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.ui:0.1.9"
@@ -677,10 +677,10 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions]]
-root = "scoop.ui.cef"
+root = "scoop.ui.webview"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.ui.cef:0.1.0"
+root-coordinate = "scoop:scoop.ui.webview:0.1.0"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.asyncio:0.1.10"
@@ -905,7 +905,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.5.tar.zst"
 sha256 = "24fa4e4aed7af5c10fde28316985590d16374e5c95d2c0bc3c16a8aa45a83946"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.cef:0.1.0"
+coordinate = "scoop:scoop.ui.webview:0.1.0"
 kind = "library"
 dependencies = [
     "scoop:scoop.cef:0.1.0",
@@ -922,7 +922,7 @@ test-dependencies = []
 
 [resolutions.nodes.source]
 kind = "path"
-path = "scoop.ui.cef"
+path = "scoop.ui.webview"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.ui:0.1.9"
@@ -964,10 +964,10 @@ archive = "archives/scoop/scoop.window/0.1.10.tar.zst"
 sha256 = "db06c98c3757bcbb713362001da586449fc15089d0a219ae9967eea427f188e4"
 
 [[resolutions]]
-root = "scoop.ui.cef"
+root = "scoop.ui.webview"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.ui.cef:0.1.0"
+root-coordinate = "scoop:scoop.ui.webview:0.1.0"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.asyncio:0.1.10"
@@ -1202,7 +1202,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.5.tar.zst"
 sha256 = "24fa4e4aed7af5c10fde28316985590d16374e5c95d2c0bc3c16a8aa45a83946"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.cef:0.1.0"
+coordinate = "scoop:scoop.ui.webview:0.1.0"
 kind = "library"
 dependencies = [
     "scoop:scoop.cef:0.1.0",
@@ -1219,7 +1219,7 @@ test-dependencies = ["scoop:scoop.test:0.1.0"]
 
 [resolutions.nodes.source]
 kind = "path"
-path = "scoop.ui.cef"
+path = "scoop.ui.webview"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.ui:0.1.9"

@@ -5,7 +5,7 @@
 | 入口 | 依赖和用途 |
 | --- | --- |
 | [scoop.cef](scoop.cef/README.md) | 无窗口浏览器、独立会话、导航、等待元素、输入、执行 JS、截图、CDP。无需 Scoop UI 和 Skia。 |
-| [scoop.ui.cef](scoop.ui.cef/README.md) | `browserView(page)` 通过 Scoop UI 与 Skia 显示主帧和弹层，处理缩放、窗口可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法。 |
+| [scoop.ui.webview](scoop.ui.webview/README.md) | `browserView(page)` 通过 Scoop UI 与 Skia 显示主帧和弹层，处理缩放、窗口可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法。 |
 | [native](native/cef_bridge.h) | CEF 原生桥和沙箱 Helper。C++ 接收 CEF 回调，Scoop 在主线程获取结果。 |
 | [CEF 延迟归还补丁](patches/README.md) | 把共享帧留到 GPU 完成读取后再归还给 Chromium。 |
 

@@ -1,4 +1,4 @@
-package scoop.ui.cef
+package scoop.ui.webview
 
 import scoop.cef.Page
 import scoop.surface.InputArea

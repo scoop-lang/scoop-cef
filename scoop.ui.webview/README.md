@@ -1,4 +1,4 @@
-# scoop.ui.cef
+# scoop.ui.webview
 
 `browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。当前支持 Apple silicon 上的 macOS。
 
@@ -22,7 +22,7 @@ import scoop.asyncio.*
 import scoop.cef.*
 import scoop.time.Duration
 import scoop.ui.*
-import scoop.ui.cef.browserView
+import scoop.ui.webview.browserView
 import scoop.window.*
 import scoop.window.asyncio.*
 

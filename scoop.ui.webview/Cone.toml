@@ -2,7 +2,7 @@ schema = 1
 
 [cone]
 group = "scoop"
-name = "scoop.ui.cef"
+name = "scoop.ui.webview"
 version = "0.1.0"
 kind = "library"
 description = "在 Scoop UI 中显示 CEF 离屏页面并转发窗口输入"

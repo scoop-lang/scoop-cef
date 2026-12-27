@@ -146,7 +146,7 @@ def main() -> None:
         env=env,
         check=True,
     )
-    for kind, cone in [("headless", "scoop.cef"), ("browser", "scoop.ui.cef")]:
+    for kind, cone in [("headless", "scoop.cef"), ("browser", "scoop.ui.webview")]:
         if kind == "browser" and args.headless:
             break
         subprocess.run(

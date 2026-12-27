@@ -7,7 +7,7 @@ import scoop.platform.io.writeLine
 import scoop.text.startsWith
 import scoop.time.Duration
 import scoop.ui.*
-import scoop.ui.cef.*
+import scoop.ui.webview.*
 import scoop.window.*
 import scoop.window.asyncio.*
 

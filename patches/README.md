@@ -10,7 +10,7 @@
 
 1. 实验性回调 `OnAcceleratedPaintWithFrame` 同时传递纹理元数据和 `CefAcceleratedPaintFrame`。帧对象持有原始共享缓冲区句柄和归还通知。旧 API 或返回 false 的处理器走原来的回调。
 2. [Surface](../native/surface.mm) 把 IOSurface 映射为同一设备上的 Metal 纹理，保留帧对象和可见矩形。主视图与弹层各保留最新帧。跳过的帧在被替换时即可归还。
-3. [视图](../scoop.ui.cef/src/images.scoop) 导入图像，按可见矩形采样。视图和页面可以在 GPU 读取完成前关闭。最后一个使用者由 `scoop.graphics` 在 GPU 完成后放开。
+3. [视图](../scoop.ui.webview/src/images.scoop) 导入图像，按可见矩形采样。视图和页面可以在 GPU 读取完成前关闭。最后一个使用者由 `scoop.graphics` 在 GPU 完成后放开。
 4. 帧对象的最后一个引用可以在任意线程释放。CEF 把析构切回 UI 线程，发送一次 Done。退出时先关闭 UiHost 或卸载浏览器视图，再关闭运行环境。后者继续驱动 CEF，等待浏览器关闭和未归还的共享帧释放。
 
 ## 编译补丁版 SDK

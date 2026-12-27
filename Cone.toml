@@ -1,4 +1,4 @@
 schema = 1
 
 [workspace]
-members = ["scoop.cef", "scoop.ui.cef", "examples/headless", "examples/browser", "tests/deferred"]
+members = ["scoop.cef", "scoop.ui.webview", "examples/headless", "examples/browser", "tests/deferred"]
