@@ -43,7 +43,7 @@ int64_t Milliseconds() {
 
 class App final : public CefApp, public CefBrowserProcessHandler {
 public:
-  explicit App(bool ui) : ui_(ui) {}
+  App(bool ui, bool temporary) : ui_(ui), temporary_(temporary) {}
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override {
     return this;
   }
@@ -58,11 +58,13 @@ public:
         test && !strcmp(test, "1")) {
       command->AppendSwitch("disable-background-networking");
       command->AppendSwitch("disable-component-update");
-#ifdef __APPLE__
-      command->AppendSwitch("use-mock-keychain");
-#endif
     }
-#ifndef __APPLE__
+#ifdef __APPLE__
+    // Disposable profiles have no existing secrets to unlock. A system
+    // keychain prompt can outlive a short automation run and block shutdown.
+    if (temporary_)
+      command->AppendSwitch("use-mock-keychain");
+#else
     ConfigurePlatform(command, ui_);
 #endif
   }
@@ -81,6 +83,7 @@ public:
 
 private:
   [[maybe_unused]] const bool ui_;
+  [[maybe_unused]] const bool temporary_;
   IMPLEMENT_REFCOUNTING(App);
 };
 
@@ -231,7 +234,7 @@ int32_t sc_initialize(const char *root, int32_t ui) {
     const char *log = getenv("SCOOP_CEF_LOG");
     settings.log_severity =
         (log && !strcmp(log, "1")) ? LOGSEVERITY_WARNING : LOGSEVERITY_DISABLE;
-    state->app = new App(state->ui);
+    state->app = new App(state->ui, state->temporary);
     started = true;
 #ifdef __APPLE__
     if (!CefInitialize(CefMainArgs(1, args), settings, state->app, nullptr)) {

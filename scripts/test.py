@@ -113,6 +113,19 @@ def browser(*args: str) -> None:
 
 
 def headless() -> None:
+    if sys.platform == "darwin":
+        # Exercise short-lived CLI shutdown without any test-only flags.
+        env = os.environ.copy()
+        env.pop("SCOOP_CEF_TEST", None)
+        result = subprocess.run(
+            [binary("headless"), "data:text/html,<title>CLI</title>"],
+            env=env,
+            stdout=subprocess.PIPE,
+            timeout=30,
+            check=True,
+        )
+        if result.stdout.strip() != b'"CLI"':
+            raise RuntimeError(f"Unexpected CLI output: {result.stdout!r}")
     # A real origin is necessary for testing reloads, fragment navigation and storage.
     with (
         ThreadingHTTPServer(("127.0.0.1", 0), BlankPage) as server,

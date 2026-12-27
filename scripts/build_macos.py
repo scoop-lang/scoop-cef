@@ -120,8 +120,10 @@ def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
         plist(contents, name, identifier, False)
         run("ditto", sdk / "Release" / FRAMEWORK, frameworks / FRAMEWORK)
         shutil.copy2(native / "libscoop_cef.dylib", frameworks)
-        shutil.copy2(sdk / "LICENSE.txt", contents / "CEF-LICENSE.txt")
-        shutil.copy2(sdk / "CREDITS.html", contents / "CEF-CREDITS.html")
+        resources = contents / "Resources"
+        resources.mkdir()
+        shutil.copy2(sdk / "LICENSE.txt", resources / "CEF-LICENSE.txt")
+        shutil.copy2(sdk / "CREDITS.html", resources / "CEF-CREDITS.html")
         for role in ("", "Alerts", "GPU", "Plugin", "Renderer"):
             helper = name + " Helper" + (f" ({role})" if role else "")
             suffix = ".helper" + ("." + role if role else "")
@@ -151,8 +153,19 @@ def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
             "@executable_path/../Frameworks",
             binary,
         )
-        run("codesign", "--force", "--sign", "-", binary)
         binary.rename(contents / "MacOS" / name)
+        # Sign nested code first so each enclosing bundle seals the final
+        # signatures and resources, including the bridge and CEF helpers.
+        framework = frameworks / FRAMEWORK
+        for item in (
+            *(framework / "Libraries").glob("*.dylib"),
+            framework,
+            frameworks / "libscoop_cef.dylib",
+            *frameworks.glob("*.app"),
+            contents.parent,
+        ):
+            run("codesign", "--force", "--sign", "-", item)
+        run("codesign", "--verify", "--deep", "--strict", contents.parent)
         if app.exists():
             shutil.rmtree(app)
         contents.parent.rename(app)

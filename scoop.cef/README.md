@@ -60,6 +60,7 @@ SCOOP_CEF_TEST=1 "$app" --self-test /tmp/scoop-cef.png
 
 - 每个进程只启动一次 `CefRuntime`。初始化、页面操作、消息驱动和关闭都在创建运行环境的主线程上执行。窗口应用在创建 Application 之前调用 `CefRuntime.start(ui = true)`。
 - `newContext()` 创建独立的内存会话。相同上下文中的页面共享浏览器存储。需要持久保存时，传入绝对目录 `CefRuntime.start(root = ...)` 并使用 `newContext(name = "profile")`。未指定根目录时，临时目录随运行环境关闭而清理。
+- macOS 的临时目录使用 Chromium 的 `use-mock-keychain`，避免短时自动化在退出时等待系统钥匙串授权。需要用系统钥匙串保存数据的应用应显式传入持久根目录。
 - `newPage(width, height, scale, accelerated)` 使用逻辑像素。返回后浏览器可能还在初始化，挂起操作会自动等待就绪，也可显式调用 `waitUntilReady()`。视图与自动化可以使用同一页面。
 - `goto` 跟随重定向并等待主文档加载。浏览器中止导航或收到 HTTP 204 时，旧文档可能仍然可见，`goto` 会抛出 `CefException`。
 - `waitForSelector` 等待主文档出现匹配的 CSS 元素。`click` 等待可命中的位置并发送鼠标输入。`fill` 替换文本控件或可编辑区域中的内容。页面脚本异步更新时，应继续等待目标元素或检查业务状态。
