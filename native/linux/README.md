@@ -35,6 +35,8 @@ env -u WAYLAND_DISPLAY SCOOP_WINDOW_BACKEND=x11 GTK_A11Y=none \
 
 官方 SDK、`--cpu` 和 Linux 的自动或 Vulkan 渲染选择走 `Pixels`。补丁 SDK 配合 `SCOOP_RENDERER=gles` 请求共享帧。CEF 桥保留帧和文件描述符，复制平面描述，在当前 GLES 上下文中将 dma-buf 导入为 EGLImage 和 GL 纹理。Skia 只采样可见矩形。GPU 完成后 `NativeGpuImageOwner.release` 放掉导入引用。异线程回收的 GL 名称会在下一次导入或视图关闭时删除。只有视图关闭时才显式等待 GPU 完成。
 
+部分 Intel GPU 在 Wayland 下会通过 CCS 压缩为 BGRA 的 dma-buf 增加一个辅助平面。Chromium 158 的 VideoFrame 要求 BGRA 只有一个平面，导致首帧创建失败。补丁版的 CEF 子进程在 Wayland 和 GLES 同时启用时默认设置 `INTEL_DEBUG=noccs`，让 Mesa Intel 驱动分配未压缩的 GPU 缓冲区。它保留用户已有的 `INTEL_DEBUG` 设置，不改动 Scoop 主进程。
+
 严格测试需要可获焦的真实桌面、可访问的 DRM render node、CEF 和 GTK 可共享的 GPU，以及支持相应格式和 modifier 的 EGL 驱动。请在桌面终端中运行，保留会话的 `XDG_RUNTIME_DIR` 和 D-Bus 环境。Wayland 使用该会话的 `WAYLAND_DISPLAY`，X11 使用 `DISPLAY` 和必要的 `XAUTHORITY`。默认随 `WAYLAND_DISPLAY` 选择后端，也可以显式设置 `SCOOP_WINDOW_BACKEND=wayland` 或 `x11`。
 
 ```sh
