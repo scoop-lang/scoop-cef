@@ -1,7 +1,6 @@
 package scoop.ui.webview
 
 import scoop.cef.Page
-import scoop.input.platform.darwinScanCode
 import scoop.window.*
 
 internal fun Modifiers.browserFlags(): Int = (if (shift) 1 else 0) or
@@ -28,10 +27,10 @@ internal fun Page.edit(command: TextEditCommand): Boolean {
     return true
 }
 
-// Without a native application menu, AppKit delivers these as key events.
+// Route editing shortcuts to the focused CEF frame.
 private fun shortcut(event: KeyEvent): TextEditCommand? {
     val mods = event.modifiers
-    if (!mods.superKey || mods.alt || mods.control) return None
+    if (!primaryShortcut(mods)) return None
     return when (event.logicalKey) {
         case Character(val text) ->
             when (text) {
@@ -52,13 +51,10 @@ internal fun Page.keyboard(event: KeyEvent): Boolean {
         case Some(val command) -> return !down || edit(command)
         case None -> Unit
     }
-    val native = when (event.physicalKey) {
-        case Code(val key) -> darwinScanCode(key)?.toInt() ?: return false
-        case Unidentified(NativeKeyCode.Darwin(val value)) -> value.toInt()
-        else -> return false
-    }
+    val native = browserCode(event.physicalKey) ?: return false
     val vk = when (event.physicalKey) {
         case Code(val key) -> virtualKey(key)
+        case Unidentified(NativeKeyCode.WindowsVirtualKey(val code)) -> code.toInt()
         else -> 0
     }
     val character = when (event.logicalKey) {
@@ -76,15 +72,14 @@ internal fun Page.keyboard(event: KeyEvent): Boolean {
     @Unsafe {
         val flags = event.modifiers.browserFlags()
         pageKey(nativeHandle(), if (down) 0 else 1, vk, native, character, flags)
-        // AppKit uses a command selector for Return, unlike printable text,
-        // which arrives on the separate TextInputEvent channel.
+        // Printable text arrives on the separate TextInputEvent channel.
         if (down && vk == 13 && !event.modifiers.superKey)
             pageKey(nativeHandle(), 2, vk, native, 13, flags)
     }
     return true
 }
 
-// CEF's windows_key_code is a VK value even when native_key_code is a macOS scan code.
+// CEF's windows_key_code is a VK value even when native_key_code uses a platform scan code.
 internal fun virtualKey(key: KeyCode): Int = when (key) {
     case KeyA -> 'A'.code
     case KeyB -> 'B'.code

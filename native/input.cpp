@@ -184,7 +184,21 @@ void sc_page_key(void *handle, int32_t kind, int32_t vk, int32_t code,
              : kind == 1 ? CEF_KEY_EVENT_KEYUP
                          : CEF_KEY_EVENT_CHAR;
   key.windows_key_code = vk;
+#if defined(_WIN32)
+  // CEF expects the native WM_KEYDOWN/WM_KEYUP lParam, including E0, Alt
+  // and transition flags. Text events are delivered separately.
+  UINT scan = static_cast<UINT>(code);
+  if (!scan) {
+    const UINT mapped = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+    scan = (mapped & 0xff) | ((mapped & 0xff00) == 0xe000 ? 0x100 : 0);
+  }
+  key.native_key_code = static_cast<int>(1u | ((scan & 0x1ffu) << 16) |
+                                         ((flags & 4) ? (1u << 29) : 0) |
+                                         (kind == 1 ? 0xc0000000u : 0));
+  key.is_system_key = (flags & 4) != 0;
+#else
   key.native_key_code = code;
+#endif
   key.character = key.unmodified_character = static_cast<char16_t>(text);
   key.modifiers = Modifiers(flags);
   page->Host()->SendKeyEvent(key);

@@ -2,10 +2,6 @@ package scoop.tests.cef
 
 import scoop.graphics.*
 import scoop.graphics.native.*
-import scoop.graphics.native.metal.MetalContext
-
-@CLayout
-private struct Setup(val device: Ptr<Unit>, val queue: Ptr<Unit>, val target: Ptr<Unit>)
 
 @CLayout
 private struct Visible(val x: Int, val y: Int, val width: Int, val height: Int)
@@ -13,7 +9,7 @@ private struct Visible(val x: Int, val y: Int, val width: Int, val height: Int)
 private struct Layer(val image: Image, val region: ImageRegion)
 
 @CLayout
-private struct Frame(
+internal struct Frame(
     val width: Int,
     val height: Int,
     val texture: Ptr<Unit>,
@@ -21,9 +17,6 @@ private struct Frame(
     val pixels: Ptr<Byte>?,
     val owner: NativeGpuImageOwner
 )
-
-@Extern(name = "test_setup", lib = "cef_frame_test")
-private fun setup(): Setup
 
 @Extern(name = "test_block", lib = "cef_frame_test")
 private fun block()
@@ -51,14 +44,15 @@ private fun checkFrames(stage: Int) {
 
 private fun acquire(device: GpuDevice, index: Int): Layer {
     @Unsafe {
-        val frame = take(index)
+        val frame = device
+            .withNative { _ ->
+                @Unsafe {
+                    return@withNative take(index)
+                }
+            }
         try {
             val r = visible(frame.owner.payload)
-            val image = device
-                .importImage(
-                    NativeGpuTexture.Metal(frame.texture), frame.width, frame.height,
-                    NativeGpuFormat.Metal(frame.format), GpuPixelLayout.Bgra8, frame.owner
-                )
+            val image = importFrame(device, frame)
             return Layer(image, image.region(PixelRect(r.x, r.y, r.width, r.height)))
         } finally {
             release(frame.owner.payload)
@@ -88,20 +82,7 @@ private fun draw(target: RenderTarget, device: GpuDevice) {
 }
 
 fun main() {
-    @Unsafe {
-        val o = setup()
-        MetalContext
-            .create(o.device, o.queue)
-            .use { context ->
-                @Unsafe {
-                    context
-                        .target(o.target, 128, 128, 1.0)
-                        .use { target ->
-                            target.draw { it.gpuDevice()!! }.use { device -> draw(target, device) }
-                        }
-                }
-            }
-    }
+    withTarget { target -> target.draw { it.gpuDevice()!! }.use { device -> draw(target, device) } }
     checkFrames(2)
-    println("Deferred IOSurface test passed")
+    println("Deferred " + backendName + " test passed")
 }

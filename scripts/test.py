@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and exercise the real CEF bundles, including the Metal and CPU UI paths."""
+"""Build and exercise the real CEF bundles, including the GPU and CPU UI paths."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from build import APPS, OUT, ROOT
+from build import build
+from sdk import APPS, OUT, ROOT, host_platform, sdk_path
 
 
 class BlankPage(BaseHTTPRequestHandler):
@@ -50,7 +51,30 @@ def contents(kind: str) -> Path:
     return OUT / (APPS[kind] + ".app") / "Contents"
 
 
+def binary(kind: str) -> Path:
+    name = APPS[kind]
+    if sys.platform == "darwin":
+        return contents(kind) / "MacOS" / name
+    return OUT / name / (name + (".exe" if sys.platform == "win32" else ""))
+
+
 def browser(*args: str) -> None:
+    if sys.platform != "darwin":
+        env = dict(os.environ, SCOOP_CEF_TEST="1")
+        if sys.platform == "linux" and "--cpu" not in args:
+            env["SCOOP_RENDERER"] = "gles"
+        result = subprocess.run(
+            [binary("browser"), "--self-test", *args],
+            env=env,
+            stdout=subprocess.PIPE,
+            timeout=90,
+            check=True,
+        )
+        output = result.stdout.decode("utf-8", errors="replace")
+        print(output, end="", flush=True)
+        if "Scoop UI CEF self-test passed" not in output.splitlines():
+            raise RuntimeError("CEF browser did not complete its window test")
+        return
     # Launch Services brings the window to the foreground. 'open -W' itself
     # does not report the exit status, so require the post-shutdown result.
     with tempfile.TemporaryDirectory() as work:
@@ -100,7 +124,7 @@ def headless() -> None:
         try:
             subprocess.run(
                 [
-                    contents("headless") / "MacOS" / APPS["headless"],
+                    binary("headless"),
                     "--self-test-url",
                     f"http://127.0.0.1:{server.server_port}/",
                     output,
@@ -123,56 +147,68 @@ def headless() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--headless", action="store_true", help="Skip UI and Metal tests"
-    )
+    parser.add_argument("--headless", action="store_true", help="Skip UI and GPU tests")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--sdk", type=Path, default=os.getenv("CEF_ROOT"))
     parser.add_argument(
-        "--require-deferred", action="store_true", help="Require shared Metal frames"
+        "--require-deferred", action="store_true", help="Require shared GPU frames"
     )
+    parser.add_argument("--cpu-only", action="store_true", help="Skip GPU tests")
     args = parser.parse_args()
-    if args.headless and args.require_deferred:
+    if (args.headless or args.cpu_only) and args.require_deferred:
         parser.error("--require-deferred needs the UI tests")
     flags = ["--offline"] if args.offline else []
     target = "headless" if args.headless else "all"
     env = os.environ.copy()
-    if args.sdk:
-        env["CEF_ROOT"] = str(args.sdk.resolve())
-    deferred = ["--require-deferred"] if args.require_deferred else []
-    subprocess.run(
-        [sys.executable, ROOT / "scripts/build.py", target, *flags, *deferred],
-        cwd=ROOT,
-        env=env,
-        check=True,
+    sdk, patched = sdk_path(
+        host_platform(), args.sdk, args.offline, args.require_deferred
     )
+    build(target, sdk, patched, args.offline)
+    env["CEF_ROOT"] = str(sdk)
+    windows = sys.platform == "win32"
+    if windows:
+        env["PATH"] = str(binary("headless").parent) + os.pathsep + env["PATH"]
+
     for kind, cone in [("headless", "scoop.cef"), ("browser", "scoop.ui.webview")]:
         if kind == "browser" and args.headless:
             break
+        lib = binary(kind).parent
+        if windows:
+            lib = OUT / ("native-deferred" if patched else "native")
+        elif sys.platform == "darwin":
+            lib = contents(kind) / "Frameworks"
         subprocess.run(
             [
-                "scoop",
+                "sco.exe" if windows else "scoop",
                 "test",
                 cone,
                 "--release",
                 *flags,
                 "--library-path",
-                contents(kind) / "Frameworks",
+                lib,
+                *(["--target", "x86_64-pc-windows-msvc-ucrt"] if windows else []),
             ],
             cwd=ROOT,
+            env=env,
             check=True,
         )
     headless()
     if not args.headless:
         strict = ["--require-shared"] if args.require_deferred else []
-        browser(*strict)
+        if not args.cpu_only and (sys.platform != "linux" or patched):
+            browser(*strict)
         browser("--cpu")
-        subprocess.run(
-            [ROOT / "scripts/test_deferred.sh", *flags],
-            cwd=ROOT,
-            env=env,
-            check=True,
-        )
+        if patched and not args.cpu_only:
+            producer = {
+                "darwin": [ROOT / "scripts/test_deferred.sh", *flags],
+                "linux": [ROOT / "scripts/test_linux_deferred.sh", *flags],
+                "win32": [
+                    sys.executable,
+                    ROOT / "scripts/test_deferred_windows.py",
+                    *flags,
+                ],
+            }
+            subprocess.run(producer[sys.platform], cwd=ROOT, env=env, check=True)
 
 
 if __name__ == "__main__":

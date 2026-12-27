@@ -1,14 +1,21 @@
-#include "include/cef_app.h"
-#include "include/cef_application_mac.h"
-#include "include/wrapper/cef_library_loader.h"
 #include "page.h"
-#import <Cocoa/Cocoa.h>
+#include "platform.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
+#include <filesystem>
 #include <memory>
+#include <random>
+#include <thread>
 #include <unordered_map>
-
+#ifdef __linux__
+#include <unistd.h>
+#endif
+#ifdef __APPLE__
+#include "include/cef_application_mac.h"
+#include "include/wrapper/cef_library_loader.h"
+#import <Cocoa/Cocoa.h>
 // CEF and Scoop both use the main application. Install CEF's event guard
 // before the window layer asks AppKit for the singleton.
 @interface ScoopCefApplication : NSApplication <CefAppProtocol>
@@ -21,7 +28,12 @@
 }
 @end
 
+#define SC_AUTORELEASE @autoreleasepool
+#else
+#define SC_AUTORELEASE
+#endif
 namespace {
+namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 int64_t Milliseconds() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -31,6 +43,7 @@ int64_t Milliseconds() {
 
 class App final : public CefApp, public CefBrowserProcessHandler {
 public:
+  explicit App(bool ui) : ui_(ui) {}
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override {
     return this;
   }
@@ -45,8 +58,13 @@ public:
         test && !strcmp(test, "1")) {
       command->AppendSwitch("disable-background-networking");
       command->AppendSwitch("disable-component-update");
+#ifdef __APPLE__
       command->AppendSwitch("use-mock-keychain");
+#endif
     }
+#ifndef __APPLE__
+    ConfigurePlatform(command, ui_);
+#endif
   }
   void OnScheduleMessagePumpWork(int64_t delay) override {
     // This callback can run on any thread. Never enter Scoop or CEF here.
@@ -54,19 +72,25 @@ public:
     auto previous = next.load();
     while (due < previous && !next.compare_exchange_weak(previous, due)) {
     }
+#ifdef __APPLE__
     CFRunLoopWakeUp(CFRunLoopGetMain());
+#endif
   }
   bool ready = false;
   std::atomic<int64_t> next{0};
 
 private:
+  [[maybe_unused]] const bool ui_;
   IMPLEMENT_REFCOUNTING(App);
 };
 
 struct Runtime {
+#ifdef __APPLE__
   CefScopedLibraryLoader loader;
+#endif
+  const std::thread::id owner = std::this_thread::get_id();
   CefRefPtr<App> app;
-  NSString *root = nil;
+  fs::path root;
   bool temporary = false;
   bool ui = false;
   bool pumping = false;
@@ -75,33 +99,37 @@ struct Runtime {
   std::unordered_map<void *, CefRefPtr<Page>> pages;
 
   ~Runtime() {
-    if (temporary && root)
-      [NSFileManager.defaultManager removeItemAtPath:root error:nil];
+    if (temporary) {
+      std::error_code ec;
+      fs::remove_all(root, ec);
+    }
   }
 
   bool PrepareProfile(const char *path) {
-    NSFileManager *files = NSFileManager.defaultManager;
-    temporary = !path || !*path;
-    if (temporary) {
-      root = [NSTemporaryDirectory()
-          stringByAppendingPathComponent:
-              [@"scoop-cef-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    std::error_code ec;
+    if (!path || !*path) {
+      auto base = fs::temp_directory_path(ec);
+      if (!ec) {
+        std::random_device random;
+        root = base / ("scoop-cef-" + std::to_string(random()) + "-" +
+                       std::to_string(random()));
+        temporary = fs::create_directory(root, ec);
+        if (!ec && !temporary) {
+          SetError("Temporary CEF profile directory already exists");
+          return false;
+        }
+      }
     } else {
-      root = [NSString stringWithUTF8String:path];
-      if (!root.isAbsolutePath) {
+      root = fs::path(reinterpret_cast<const char8_t *>(path));
+      if (!root.is_absolute()) {
         SetError("CEF profile root must be an absolute path");
         return false;
       }
+      fs::create_directories(root, ec);
     }
-    NSError *error = nil;
-    if (![files createDirectoryAtPath:root
-            withIntermediateDirectories:YES
-                             attributes:nil
-                                  error:&error]) {
-      SetError(error.localizedDescription.UTF8String);
-      return false;
-    }
-    return true;
+    if (ec)
+      SetError(ec.message());
+    return !ec;
   }
 
   int Pump() {
@@ -109,7 +137,7 @@ struct Runtime {
       return 1;
     pumping = true;
     app->next = Milliseconds() + 33;
-    @autoreleasepool {
+    SC_AUTORELEASE {
       CefDoMessageLoopWork();
       std::erase_if(pages, [](const auto &entry) {
         return entry.second->released && entry.second->closed;
@@ -127,8 +155,8 @@ bool started = false;
 thread_local std::string last_error;
 
 bool Active() {
-  if (![NSThread isMainThread]) {
-    SetError("CEF operations must run on the macOS main thread");
+  if (runtime && runtime->owner != std::this_thread::get_id()) {
+    SetError("CEF operations must run on the browser main thread");
     return false;
   }
   if (!runtime) {
@@ -161,14 +189,22 @@ extern "C" {
 const char *sc_error() { return last_error.c_str(); }
 
 int32_t sc_initialize(const char *root, int32_t ui) {
-  @autoreleasepool {
-    if (![NSThread isMainThread] || started) {
+  SC_AUTORELEASE {
+    if (started
+#ifdef __APPLE__
+        || ![NSThread isMainThread]
+#elif defined(__linux__)
+        || getpid() != gettid()
+#endif
+    ) {
       SetError("Initialize CEF once, on the main thread");
       return 0;
     }
     auto state = std::make_unique<Runtime>();
     if (!state->PrepareProfile(root))
       return 0;
+    state->ui = ui != 0;
+#ifdef __APPLE__
     if (!state->loader.LoadInMain()) {
       SetError(
           "CEF framework not found in the application's Contents/Frameworks");
@@ -179,29 +215,34 @@ int32_t sc_initialize(const char *root, int32_t ui) {
       SetError("Call CefRuntime.start before creating the AppKit application");
       return 0;
     }
-    state->ui = ui != 0;
     if (!ui)
       [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     std::string path =
         NSBundle.mainBundle.executablePath.fileSystemRepresentation;
     char *args[] = {path.data(), nullptr};
+#endif
     CefSettings settings;
     settings.windowless_rendering_enabled = true;
     settings.external_message_pump = true;
     settings.command_line_args_disabled = true;
-    CefString(&settings.root_cache_path) = state->root.fileSystemRepresentation;
+    CefString(&settings.root_cache_path) = state->root.native();
     // The CLI reserves stdout for JSON. Keep Chromium diagnostics opt-in
     // while CEF still reports fatal errors and the bridge propagates failures.
     const char *log = getenv("SCOOP_CEF_LOG");
     settings.log_severity =
         (log && !strcmp(log, "1")) ? LOGSEVERITY_WARNING : LOGSEVERITY_DISABLE;
-    state->app = new App;
+    state->app = new App(state->ui);
     started = true;
+#ifdef __APPLE__
     if (!CefInitialize(CefMainArgs(1, args), settings, state->app, nullptr)) {
       SetError("CefInitialize failed (exit code " +
                std::to_string(CefGetExitCode()) + ")");
       return 0;
     }
+#else
+    if (!InitializePlatform(settings, state->app, state->ui))
+      return 0;
+#endif
     runtime = state.release();
     auto deadline = Clock::now() + std::chrono::seconds(30);
     while (!runtime->app->ready) {
@@ -212,7 +253,7 @@ int32_t sc_initialize(const char *root, int32_t ui) {
       }
       runtime->Pump();
       if (!runtime->app->ready)
-        [NSThread sleepForTimeInterval:0.001];
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return 1;
   }
@@ -223,19 +264,19 @@ int32_t sc_pump() { return Active() ? runtime->Pump() : -1; }
 void *sc_context_create(const char *name) {
   if (!Active())
     return nullptr;
-  @autoreleasepool {
+  SC_AUTORELEASE {
     CefRequestContextSettings settings;
     if (name && *name) {
-      NSString *component = [NSString stringWithUTF8String:name];
-      if (!component || [component containsString:@"/"] ||
-          [component isEqualToString:@".."] ||
-          [component isEqualToString:@"."]) {
+      const fs::path component(reinterpret_cast<const char8_t *>(name));
+      if (component.has_parent_path() || component == ".." || component == "."
+#ifdef _WIN32
+          || std::strchr(name, ':')
+#endif
+      ) {
         SetError("Use a single profile directory name");
         return nullptr;
       }
-      CefString(&settings.cache_path) =
-          [runtime->root stringByAppendingPathComponent:component]
-              .fileSystemRepresentation;
+      CefString(&settings.cache_path) = (runtime->root / component).native();
     }
     auto context = CefRequestContext::CreateContext(settings, nullptr);
     if (!context) {
@@ -263,10 +304,14 @@ void *sc_page_create(void *context, int32_t width, int32_t height, float scale,
     SetError("Invalid browser context or viewport");
     return nullptr;
   }
-  @autoreleasepool {
+  SC_AUTORELEASE {
     CefWindowInfo window;
-    window.SetAsWindowless(nullptr);
-    window.shared_texture_enabled = runtime->ui && accelerated;
+    window.SetAsWindowless(CefWindowHandle{});
+    window.shared_texture_enabled = runtime->ui && accelerated
+#ifndef __APPLE__
+                                    && PlatformSupportsSharedTextures()
+#endif
+        ;
     CefBrowserSettings settings;
     settings.windowless_frame_rate = 60;
     CefRefPtr<Page> page =
@@ -299,7 +344,7 @@ int32_t sc_shutdown() {
     SetError("Cannot shut down CEF during a message pump callback");
     return 0;
   }
-  @autoreleasepool {
+  SC_AUTORELEASE {
     for (auto &[id, page] : runtime->pages) {
       page->released = true;
       page->Close();
@@ -313,7 +358,7 @@ int32_t sc_shutdown() {
         return 0;
       }
       runtime->Pump();
-      [NSThread sleepForTimeInterval:0.001];
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     // Let tasks posted by the final frame destructors run on the CEF UI thread.
     runtime->Pump();

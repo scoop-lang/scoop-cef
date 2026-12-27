@@ -1,0 +1,36 @@
+package scoop.tests.cef
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.graphics.native.metal.MetalContext
+
+internal const val backendName = "IOSurface"
+
+@CLayout
+private struct Setup(val device: Ptr<Unit>, val queue: Ptr<Unit>, val target: Ptr<Unit>)
+
+@Extern(name = "test_setup", lib = "cef_frame_test")
+private fun setup(): Setup
+
+internal fun importFrame(device: GpuDevice, frame: Frame): Image {
+    @Unsafe {
+        return device
+            .importImage(
+                NativeGpuTexture.Metal(frame.texture), frame.width, frame.height,
+                NativeGpuFormat.Metal(frame.format), GpuPixelLayout.Bgra8, frame.owner
+            )
+    }
+}
+
+internal fun withTarget(block: (RenderTarget) -> Unit) {
+    @Unsafe {
+        val o = setup()
+        MetalContext
+            .create(o.device, o.queue)
+            .use { context ->
+                @Unsafe {
+                    context.target(o.target, 128, 128, 1.0).use(block)
+                }
+            }
+    }
+}

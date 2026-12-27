@@ -11,7 +11,13 @@ public enum BrowserFrameSource {
     /** The bridge copied a callback-scoped frame into a separate Metal texture. */
     MetalCopy,
     /** CEF keeps the shared surface alive until the final GPU reader releases it. */
-    SharedMetal
+    SharedMetal,
+    /** A private D3D12 texture populated during the stock callback. */
+    D3D12Copy,
+    /** The CEF DXGI handle was opened on the canvas's D3D12 device. */
+    SharedD3D12,
+    /** An EGLImage imports the original dma-buf into the current GLES context. */
+    SharedGLES
 }
 
 /** Metadata from a frame the window accepted. Pixel size includes the device scale factor. */
@@ -40,6 +46,18 @@ private fun layerImage(image: Image, visible: BrowserRect, source: BrowserFrameS
     }
 }
 
+internal fun frameSource(backend: GpuBackend, shared: Boolean): BrowserFrameSource = when (backend
+) {
+    case Metal -> if (shared) BrowserFrameSource.SharedMetal else BrowserFrameSource.MetalCopy
+    case D3D12 -> if (shared) BrowserFrameSource.SharedD3D12 else BrowserFrameSource.D3D12Copy
+    case GLES ->
+        if (shared)
+            BrowserFrameSource.SharedGLES
+        else
+            throw GraphicsException("Expected a deferred dma-buf")
+    case Vulkan -> throw GraphicsException("Unexpected CEF Vulkan frame")
+}
+
 private fun acquire(page: Page, popup: Boolean, device: GpuDevice?): LayerImage? {
     @Unsafe {
         val handle = page.nativeHandle()
@@ -51,6 +69,8 @@ private fun acquire(page: Page, popup: Boolean, device: GpuDevice?): LayerImage?
                         @Unsafe {
                             return@withNative when (native) {
                                 case Metal(val metal, _) -> pageFrame(handle, layer, Some(metal))
+                                case D3D12(_, val d3d, _) -> pageFrame(handle, layer, Some(d3d))
+                                case GLES(val display, _) -> pageFrame(handle, layer, Some(display))
                                 else -> pageFrame(handle, layer, None)
                             }
                         }
@@ -62,27 +82,43 @@ private fun acquire(page: Page, popup: Boolean, device: GpuDevice?): LayerImage?
             val visible = frameVisible(frame.owner.payload)
             when (frame.texture) {
                 case Some(val texture) -> {
-                    val image = device!!
-                        .importImage(
-                            NativeGpuTexture.Metal(texture),
-                            frame.width,
-                            frame.height,
-                            NativeGpuFormat.Metal(frame.format),
-                            if (frame.format == 80ul)
-                                GpuPixelLayout.Bgra8
-                            else
-                                GpuPixelLayout.Rgba8,
-                            frame.owner
-                        )
-                    return Some(
-                        layerImage(
-                            image, visible,
-                            if (frameShared(frame.owner.payload) == 1)
-                                BrowserFrameSource.SharedMetal
-                            else
-                                BrowserFrameSource.MetalCopy
-                        )
-                    )
+                    val gpu = device!!
+                    val shared = frameShared(frame.owner.payload) == 1
+                    val source = frameSource(gpu.backend, shared)
+                    val image = when (gpu.backend) {
+                        case Metal ->
+                            gpu
+                                .importImage(
+                                    NativeGpuTexture.Metal(texture), frame.width, frame.height,
+                                    NativeGpuFormat.Metal(frame.format),
+                                    if (frame.format == 80ul)
+                                        GpuPixelLayout.Bgra8
+                                    else
+                                        GpuPixelLayout.Rgba8,
+                                    frame.owner
+                                )
+                        case D3D12 ->
+                            gpu
+                                .importImage(
+                                    NativeGpuTexture.D3D12(texture, 0u), frame.width, frame.height,
+                                    NativeGpuFormat.D3D12(frame.format.toUInt()),
+                                    if (frame.format == 87ul)
+                                        GpuPixelLayout.Bgra8
+                                    else
+                                        GpuPixelLayout.Rgba8,
+                                    frame.owner
+                                )
+                        case GLES ->
+                            gpu
+                                .importImage(
+                                    NativeGpuTexture.GLES(texture.toULong().toUInt()), frame.width,
+                                    frame.height,
+                                    NativeGpuFormat.GLES(frame.format.toUInt()), GpuPixelLayout
+                                        .Rgba8, frame.owner
+                                )
+                        case Vulkan -> throw GraphicsException("Unexpected CEF Vulkan frame")
+                    }
+                    return Some(layerImage(image, visible, source))
                 }
 
                 case None -> {
@@ -159,8 +195,9 @@ internal class BrowserImages : Closeable {
 
     public override fun close() {
         clear()
-        device?.close()
+        val gpu = device ?: return
         device = None
+        closeFrameDevice(gpu)
     }
 }
 

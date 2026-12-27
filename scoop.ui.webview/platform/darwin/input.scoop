@@ -1,0 +1,12 @@
+package scoop.ui.webview
+
+import scoop.window.*
+import scoop.input.platform.darwinScanCode
+
+internal fun browserCode(key: PhysicalKey): Int? = when (key) {
+    case Code(val code) -> darwinScanCode(code)?.toInt()
+    case Unidentified(NativeKeyCode.Darwin(val value)) -> Some(value.toInt())
+    else -> None
+}
+
+internal fun primaryShortcut(mods: Modifiers): Boolean = mods.superKey && !mods.alt && !mods.control

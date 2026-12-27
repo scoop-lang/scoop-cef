@@ -1,0 +1,6 @@
+package scoop.ui.webview
+
+import scoop.graphics.native.GpuDevice
+
+// Metal and D3D12 do not require a current context to release a texture.
+internal fun closeFrameDevice(device: GpuDevice) = device.close()

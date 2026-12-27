@@ -2,7 +2,7 @@
 
 通过 CEF 离屏浏览器访问网页，执行 JavaScript，发送浏览器输入或获取 PNG 截图。自动化直接连接当前页面的 DevTools 接口。无需打开调试端口，也无需引入 Scoop UI、窗口或图形库。
 
-当前目标是 macOS ARM64。构建时使用仓库的 [打包脚本](../scripts/build.py)，将原生桥、CEF Framework 和独立 Helper 放进同一个应用包。命令行程序无需显示窗口，仍使用 macOS 的图形会话。
+支持 macOS ARM64、Linux x86-64 和 Windows x64。使用[打包脚本](../scripts/build.py)将原生桥、CEF 和辅助程序放入应用目录。命令行程序不显示窗口。Linux 使用 headless 后端，macOS 仍需要图形会话。各平台的启动路径见[构建说明](../README.md)。
 
 ## 第一个页面
 
@@ -58,7 +58,7 @@ SCOOP_CEF_TEST=1 "$app" --self-test /tmp/scoop-cef.png
 
 ## 生命周期与异步操作
 
-- 每个进程只启动一次 `CefRuntime`。初始化、页面操作、消息驱动和关闭都在创建运行环境的主线程上执行。窗口应用在创建 AppKit 应用之前调用 `CefRuntime.start(ui = true)`。
+- 每个进程只启动一次 `CefRuntime`。初始化、页面操作、消息驱动和关闭都在创建运行环境的主线程上执行。窗口应用在创建 Application 之前调用 `CefRuntime.start(ui = true)`。
 - `newContext()` 创建独立的内存会话。相同上下文中的页面共享浏览器存储。需要持久保存时，传入绝对目录 `CefRuntime.start(root = ...)` 并使用 `newContext(name = "profile")`。未指定根目录时，临时目录随运行环境关闭而清理。
 - `newPage(width, height, scale, accelerated)` 使用逻辑像素。返回后浏览器可能还在初始化，挂起操作会自动等待就绪，也可显式调用 `waitUntilReady()`。视图与自动化可以使用同一页面。
 - `goto` 跟随重定向并等待主文档加载。浏览器中止导航或收到 HTTP 204 时，旧文档可能仍然可见，`goto` 会抛出 `CefException`。

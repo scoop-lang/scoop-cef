@@ -134,7 +134,7 @@ private suspend fun awaitFrame(
     throw IllegalStateException(
         Some(
             "Timed out waiting for an accepted " +
-                (if (cpu) "CPU" else "Metal") +
+                (if (cpu) "CPU" else "GPU") +
                 " frame for " +
                 description
         )
@@ -170,7 +170,7 @@ private suspend fun animate(
     } finally {
         val _ = page.evaluate("cancelAnimationFrame(window.repaintId)")
     }
-    println("64 animated Metal presentations passed")
+    println("64 animated GPU presentations passed")
     return frame
 }
 
@@ -194,7 +194,7 @@ internal suspend fun checkBrowser(
     """
         )
     val input = WindowInput(host, active, window, page)
-    // Launch Services can deliver focus after the page finishes loading.
+    // The window manager can deliver focus after the page finishes loading.
     val activateBy = MonotonicTimeSource.now() + Duration.seconds(8L)
     if (!window.isFocused) window.requestFocus()
     while (!window.isFocused || window.isOccluded) {

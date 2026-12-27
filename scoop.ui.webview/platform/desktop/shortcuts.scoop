@@ -1,0 +1,5 @@
+package scoop.ui.webview
+
+import scoop.window.Modifiers
+
+internal fun primaryShortcut(mods: Modifiers): Boolean = mods.control && !mods.alt && !mods.superKey

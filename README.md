@@ -1,58 +1,82 @@
 # Scoop CEF
 
-两个可独立引用的 Cone 共用一个离屏浏览器。页面属于浏览器上下文，视图只负责显示页面和转发输入。卸载视图后仍然可以用同一个页面执行脚本、检查 DOM 或再次挂载。
+页面和视图有各自的生命周期。应用可在没有 Scoop UI 和 Skia 的进程里运行自动化，也能把同一个页面挂载到窗口，卸载后再继续操作 DOM。
 
-| 入口 | 依赖和用途 |
+| 入口 | 用途 |
 | --- | --- |
-| [scoop.cef](scoop.cef/README.md) | 无窗口浏览器、独立会话、导航、等待元素、输入、执行 JS、截图、CDP。无需 Scoop UI 和 Skia。 |
-| [scoop.ui.webview](scoop.ui.webview/README.md) | `browserView(page)` 通过 Scoop UI 与 Skia 显示主帧和弹层，处理缩放、窗口可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法。 |
-| [native](native/cef_bridge.h) | CEF 原生桥和沙箱 Helper。C++ 接收 CEF 回调，Scoop 在主线程获取结果。 |
-| [CEF 延迟归还补丁](patches/README.md) | 把共享帧留到 GPU 完成读取后再归还给 Chromium。 |
+| [scoop.cef](scoop.cef/README.md) | 创建浏览器、会话和页面，导航、等待元素、输入、执行 JS、截图和调用 CDP |
+| [scoop.ui.webview](scoop.ui.webview/README.md) | `browserView(page)` 通过 Skia 合成网页和菜单，转发缩放、可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法 |
+| [原生桥](native/cef_bridge.h) | 在 C++ 侧接收 CEF 回调，Scoop 在主线程取得结果 |
+| [ArkWeb 调研](docs/arkweb.md) | HarmonyOS 自动化、纹理导出、帧归还和输入的可行性与真机验证计划 |
 
-## 快速运行
+Chromium 源码准备、延迟还帧补丁和 CEF SDK 构建由独立的 `scoop-cef-support` 仓库维护。这里可以直接使用完整的 SDK。
 
-当前支持 Apple silicon Mac。需要 Xcode、Python 3.9 或更新版本、CMake、Ninja、Git 和 Scoop 工具链。验证使用 Scoop 0.1.14。应用在 macOS 图形会话中运行，命令行模式不创建用户窗口。示例包在本地签名，仅供开发测试。
+## 构建应用
 
-只构建和启动 [命令行示例](examples/headless/src/main.scoop)。本地页面可直接用 data URL，结果按 JSON 打印。
+使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred_minimal` 的顺序查找 SDK。未指定且本地没有补丁版时，下载并校验 [CEF 158.0.7](https://cef-builds.spotifycdn.com/index.html) 的官方 minimal SDK 到 `.build/cef`。
 
 ```sh
-python3 scripts/build.py headless
-HEADLESS=.build/cef-headless.app/Contents/MacOS/cef-headless
-"$HEADLESS" 'data:text/html,<title>Hello</title>' 'document.title' .build/hello.png
-"$HEADLESS" --self-test .build/form.png
+python3 scripts/build.py all
 ```
 
-启动 [窗口示例](examples/browser/src/main.scoop)。不传参数时打开随包提供的互动明信片，也可以传入绝对 URL。
+`headless` 只打包命令行应用，`browser` 只打包窗口应用，`native` 仅编译原生桥和辅助程序。`--offline` 复用本地 SDK 和缓存的 Scoop 依赖。`--require-deferred` 拒绝未提供延迟还帧接口的 SDK。请保留输出应用的完整目录，包括辅助程序、资源、库、许可与第三方声明。
+
+### macOS ARM64 · macosarm64
+
+需要 Xcode 和 Ninja。两个本地签名的应用包均使用 macOS 图形会话。命令行应用不显示窗口。窗口示例用 `open` 启动以获得焦点。
 
 ```sh
-python3 scripts/build.py browser
+HEADLESS=.build/cef-headless.app/Contents/MacOS/cef-headless
+"$HEADLESS" 'data:text/html,<title>Hello</title>' 'document.title' .build/hello.png
 open .build/cef-browser.app
 open -n .build/cef-browser.app --args --cpu
 ```
 
-默认优先选择本地构建的 `.build/cef-deferred_minimal`。未找到时自动下载并校验 [CEF 158.0.7](https://cef-builds.spotifycdn.com/index.html) 的 macOS ARM64 minimal SDK，解包到 `.build/cef`。指定 `--sdk` 或 `CEF_ROOT` 可以使用自己的匹配 SDK。指定 `--sdk .build/cef` 可重测已下载的原版 SDK。`all` 构建两个应用，`native` 仅构建原生桥和 Helper，`--offline` 复用本地 SDK 和已缓存的 Scoop 依赖。请保留整个应用包，主程序通过相对路径加载 Framework、Helper 和原生桥。
+### Linux x86-64 · linux64
 
-## 显示路径
+[Linux 桥接](native/linux/README.md)需要 glibc、C++20、Ninja、patchelf、EGL、GLES 和 libdrm 开发头文件。窗口应用使用 GTK4。无窗口应用使用 Chromium 的 headless 后端，无需 X11 或 Wayland 显示。运行浏览器需系统支持 Chromium 沙箱。
 
-主程序通过命令行启动时也能运行，窗口被遮挡后会暂停展示。桌面上建议用 `open` 启动窗口应用，让 macOS 为它分配焦点。需要排查 Chromium 内部日志时，给启动进程设置 `SCOOP_CEF_LOG=1`，诊断写到 stderr。本地编译的 Chromium 158 在默认配置下也可能向 stderr 输出 `actor::ToolRequest` 和 `GetTopLevelNativeWindow` 的上游诊断。CLI 的 JSON 写到 stdout，失败时返回非零退出码。
+```sh
+.build/cef-headless/cef-headless --self-test .build/form.png
+.build/cef-browser/cef-browser --cpu
+SCOOP_RENDERER=gles .build/cef-browser/cef-browser
+```
 
-| 实际帧来源 | 从 CEF 到 Skia |
+### Windows x64 · windows64
+
+[Windows 宿主](native/windows/README.md)需要带 x64 C++ 工具的 Visual Studio、Windows SDK、CMake 和 `x86_64-pc-windows-msvc-ucrt` 的 Scoop 工具链。脚本通过 `sco.exe` 构建 native-app。启动时运行 CEF 的 `bootstrapc.exe`，由同名 DLL 分派浏览器主进程和沙箱子进程。
+
+```powershell
+python scripts/build.py all
+.\.build\cef-headless\cef-headless.exe --self-test .build\form.png
+.\.build\cef-browser\cef-browser.exe
+```
+
+[窗口示例](examples/browser/src/main.scoop) 默认加载随包提供的互动页面，也可传入绝对 URL。[命令行示例](examples/headless/src/main.scoop) 按 JSON 输出结果，失败时返回非零退出码。设置 `SCOOP_CEF_LOG=1` 可查看 Chromium 诊断。自编 Chromium 可能在 stderr 输出上游的 `actor::ToolRequest` 或 `GetTopLevelNativeWindow` 日志。
+
+## 确认显示路径
+
+`accelerated = true` 表示请求 GPU 渲染。检查 `browserView` 的 `onFrame` 中实际的 `source` 和 `popupSource`。支持延迟归还的 SDK 允许 Skia 直接采样 CEF 交付的共享资源。这里的零拷贝范围从 CEF 回调到 Skia 采样，Chromium 内部的离屏合成仍可能写入捕获表面。
+
+| 实际帧来源 | 处理方式 |
 | --- | --- |
-| `SharedMetal` | 使用补丁版 CEF，在同一设备上把 IOSurface 直接映射为 Metal 纹理。Skia 按可见区域采样，不需要复制或逐帧等待 GPU。 |
-| `MetalCopy` | 原版 CEF 回调返回后可以回收纹理。桥接层在独立 Metal 队列中执行一次 blit，等这次复制完成再返回。 |
-| `Pixels` | CEF 软件帧、软件画布或不同设备使用预乘 BGRA 像素。 |
+| `SharedMetal` | 同一设备上的 IOSurface 直接映射为 Metal 纹理 |
+| `SharedGLES` | Linux 显式选择 `SCOOP_RENDERER=gles`，通过 EGLImage 导入 dma-buf。需支持相应的像素格式和 modifier |
+| `SharedD3D12` | Windows 在同一适配器上以 D3D12 打开兼容的 DXGI 共享资源 |
+| `MetalCopy`、`D3D12Copy` | 在原版 CEF 回调返回前完成一次 GPU 复制 |
+| `Pixels` | 传递预乘 BGRA 像素，包括 `--cpu`、Linux 官方 SDK 及 Linux 默认 Vulkan 画布 |
 
-`accelerated = true` 请求硬件加速。用 `browserView` 的 `onFrame` 回调检查实际的 `source` 和 `popupSource`。关闭视图时先放开图像，再关闭页面和运行环境。`scoop.graphics 0.1.12` 在 GPU 完成后执行 `NativeGpuImageOwner.release`，业务层无需逐帧调用 `device.drain()`。
+先卸载视图或关闭 UiHost，再关闭页面和运行环境。`scoop.graphics 0.1.12` 等待 GPU 使用结束后调用 `NativeGpuImageOwner.release`，业务层无需逐帧调用 `device.drain()`。
 
 ## 验证
 
 ```sh
 python3 scripts/test.py --headless
+python3 scripts/test.py --cpu-only
 python3 scripts/test.py
+python3 scripts/test.py --require-deferred
 ```
 
-测试脚本先构建应用和运行 Cone 单测，再启动临时本地 HTTP 服务验证导航、会话共享与隔离、表单、可信输入、脚本异常、超时、取消和 PNG 尺寸。窗口测试需要可获得焦点的桌面。它在真实窗口上通过 `UiHost` 注入事件，检查网页的响应、菜单弹层、尺寸变化和重新挂载。硬件路径会继续等待窗口接受 64 个不同版本的动画帧，检查帧池是否停滞。测试进程使用临时配置和测试钥匙串，退出时清理临时浏览器配置。
+脚本先构建应用和运行 Cone 单测，再用本地 HTTP 服务验证导航、会话共享与隔离、表单、可信输入、脚本异常、超时、取消和 PNG 尺寸。窗口测试需要能获得焦点的桌面。测试通过 `UiHost` 转发输入并检查网页响应、菜单弹层、尺寸变化和重新挂载。GPU 路径还要接收 64 个不同版本的动画帧。严格模式在整个测试期间检查主帧和菜单，任何复制或软件回退都会失败，软件渲染另测。
 
-最后的 [帧归还测试](tests/deferred/producer.mm) 只模拟 CEF 生产者，实际使用 IOSurface、Metal、原生桥、Skia 与 Scoop 的图像所有权回调。它阻塞前三帧的 GPU 读取，检查已提交帧不会提前归还、被替换的未用帧及时释放，并验证裁切和最终像素。也可单独运行 `scripts/test_deferred.sh`。
-
-真实零拷贝验证需要匹配的补丁 SDK，见[构建和严格验证](patches/README.md)。默认下载的原版 SDK 无法通过严格验证。
+在支持延迟归还的 SDK 上，测试还会运行独立的原生帧生产者，检查纹理导入、可见区域、像素和帧归还。参见 [Metal 与 D3D12 的绘制测试](tests/deferred/src/main.scoop) 和 [Linux 的 dma-buf 测试](tests/linux/producer.cpp)。

@@ -5,10 +5,26 @@ group = "scoop.tests"
 name = "cef-deferred"
 version = "0.1.0"
 kind = "executable"
-supported-targets = ["aarch64-apple-darwin"]
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc-ucrt",
+]
 
 [[sources]]
 path = "src"
+
+[[sources]]
+path = "platform/darwin"
+when = { os = "darwin" }
+
+[[sources]]
+path = "platform/windows"
+when = { os = "windows" }
+
+[[sources]]
+path = "platform/linux"
+when = { os = "linux" }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"

@@ -38,7 +38,7 @@ internal fun pageRevision(page: Ptr<Unit>): Long
 internal fun pagePopup(page: Ptr<Unit>): BrowserRect
 
 @Extern(name = "sc_page_frame", lib = "scoop_cef")
-internal fun pageFrame(page: Ptr<Unit>, popup: Int, metal: Ptr<Unit>?): BrowserFrame
+internal fun pageFrame(page: Ptr<Unit>, popup: Int, device: Ptr<Unit>?): BrowserFrame
 
 @Extern(name = "sc_frame_release", lib = "scoop_cef")
 internal fun releaseFrame(payload: Ptr<Unit>)

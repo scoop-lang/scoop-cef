@@ -1,0 +1,15 @@
+package scoop.ui.webview
+
+import scoop.window.*
+import scoop.input.platform.linuxScanCode
+
+// Chromium consumes XKB key codes, eight greater than evdev codes.
+internal fun browserCode(key: PhysicalKey): Int? = when (key) {
+    case Code(val code) ->
+        when (linuxScanCode(code)) {
+            case Some(val value) -> Some(value.toInt() + 8)
+            case None -> None
+        }
+    case Unidentified(NativeKeyCode.LinuxEvdev(val value)) -> Some(value.toInt() + 8)
+    else -> None
+}

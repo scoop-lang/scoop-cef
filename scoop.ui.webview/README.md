@@ -1,8 +1,8 @@
 # scoop.ui.webview
 
-`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。当前支持 Apple silicon 上的 macOS。
+`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。支持 macOS ARM64、Linux x86-64 和 Windows x64，平台依赖和启动方式见[构建说明](../README.md)。
 
-从仓库根目录运行离线示例页。首次构建需要下载 CEF SDK 和 Scoop 依赖。
+以 macOS 为例，从仓库根目录运行本地示例页。首次构建需要下载 CEF SDK 和 Scoop 依赖。
 
 ```sh
 python3 scripts/build.py browser
@@ -13,7 +13,7 @@ open .build/cef-browser.app
 
 ## 嵌入现有应用
 
-依赖和完整入口见 [示例 Cone](../examples/browser/Cone.toml) 和 [main.scoop](../examples/browser/src/main.scoop)。应用还需要 CEF Framework、辅助进程及 `libscoop_cef.dylib`，打包方式见 [构建脚本](../scripts/build.py)。下面的最小入口可替换示例的 `src` 源码。
+依赖和完整入口见 [示例 Cone](../examples/browser/Cone.toml) 和 [main.scoop](../examples/browser/src/main.scoop)。应用还需要 CEF 运行库、辅助进程及本平台的 `scoop_cef` 原生桥，打包方式见 [构建脚本](../scripts/build.py)。下面的最小入口可替换示例的 `src` 源码。
 
 ```scoop
 package scoop.examples.browser
@@ -87,15 +87,18 @@ fun main() {
 | --- | --- |
 | `SharedMetal` | 支持延迟归还的 CEF 帧直接作为 Metal 纹理导入，直到 GPU 使用结束。 |
 | `MetalCopy` | 原版 CEF 的纹理只在回调内有效。桥接层复制到独立 Metal 纹理，并在返回前等待该次复制完成。 |
+| `SharedGLES` | Linux 用 EGLImage 导入 dma-buf，需要补丁 SDK、GLES 上下文及相应格式支持。 |
+| `SharedD3D12` | Windows 直接导入兼容的 DXGI 共享句柄，等 GPU 完成后归还。 |
+| `D3D12Copy` | Windows 在 CEF 回调期间复制到独立的 D3D12 资源。 |
 | `Pixels` | 软件帧或设备不兼容时，使用预乘透明度的 BGRA 像素。 |
 
-在 `SharedMetal` 路径中，当 CEF 的可见像素矩形小于底层纹理时，组件按完整尺寸导入，用 `Image.region` 限定 Skia 的采样范围。主图与弹层均无需为裁切而复制，回调中的物理尺寸只包含可见部分。
+在共享路径中，当 CEF 的可见像素矩形小于底层纹理时，组件按完整尺寸导入，用 `Image.region` 限定 Skia 的采样范围。主图与弹层均无需为裁切而复制，回调中的物理尺寸只包含可见部分。
 
-组件替换图像时关闭旧的 Skia 引用，`scoop.graphics` 在 GPU 读完后调用 `NativeGpuImageOwner.release`。界面每帧无需调用 `device.drain()`。要确认零拷贝，应检查实际帧来源是 `SharedMetal`，单独配置 `accelerated = true` 只表示请求 GPU 渲染。弹层帧的来源可从 `info.popupSource` 读取。
+组件替换图像时关闭旧的 Skia 引用，`scoop.graphics` 在 GPU 读完后调用 `NativeGpuImageOwner.release`。界面每帧无需调用 `device.drain()`。要确认零拷贝，应检查实际帧来源是 `SharedMetal`、`SharedGLES` 或 `SharedD3D12`，单独配置 `accelerated = true` 只表示请求 GPU 渲染。弹层帧的来源可从 `info.popupSource` 读取。
 
-用带延迟归还补丁的 SDK 构建时，可要求自测期间窗口接受的每一帧都直接共享 Metal 纹理，包括弹层。即使只有一帧走了拷贝或软件路径，自测也会以非零状态退出。`--require-shared` 仅用于 `--self-test`，不能和 `--cpu` 同用。
+用带延迟归还补丁的 SDK 构建时，可要求自测期间窗口接受的每一帧都直接共享 GPU 纹理，包括弹层。即使只有一帧走了拷贝或软件路径，自测也会以非零状态退出。`--require-shared` 仅用于 `--self-test`，不能和 `--cpu` 同用。
 
 ```sh
 python3 scripts/build.py browser --sdk "$CEF_ROOT" --require-deferred
-open .build/cef-browser.app --self-test --require-shared
+open -n .build/cef-browser.app --args --self-test --require-shared
 ```

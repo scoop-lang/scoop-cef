@@ -152,6 +152,16 @@ internal fun sourceName(source: BrowserFrameSource): String = when (source) {
     case Pixels -> "Pixels"
     case MetalCopy -> "MetalCopy"
     case SharedMetal -> "SharedMetal"
+    case SharedD3D12 -> "SharedD3D12"
+    case D3D12Copy -> "D3D12Copy"
+    case SharedGLES -> "SharedGLES"
+}
+
+private fun isShared(source: BrowserFrameSource): Boolean = when (source) {
+    case SharedMetal -> true
+    case SharedD3D12 -> true
+    case SharedGLES -> true
+    else -> false
 }
 
 internal class Presentations(private val requireShared: Boolean) {
@@ -162,17 +172,19 @@ internal class Presentations(private val requireShared: Boolean) {
         latest = Some(frame)
         // Never lose a fallback between two asynchronous test observations.
         if (!requireShared || fallback != None) return
-        if (frame.source != BrowserFrameSource.SharedMetal) {
+        if (!isShared(frame.source)) {
             fallback = Some(frame.source)
             return
         }
         val popup = frame.popupSource ?: return
-        if (popup != BrowserFrameSource.SharedMetal) fallback = Some(popup)
+        if (!isShared(popup)) fallback = Some(popup)
     }
 
     fun checkSource() {
         val value = fallback ?: return
-        throw IllegalStateException(Some("Expected SharedMetal, received " + sourceName(value)))
+        throw IllegalStateException(
+            Some("Expected a shared GPU frame, received " + sourceName(value))
+        )
     }
 }
 

@@ -1,0 +1,142 @@
+"""Build a sandboxed CEF application for x86-64 Windows."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from sdk import APPS, OUT, ROOT, run
+
+TARGET = "x86_64-pc-windows-msvc-ucrt"
+
+
+def cmake_path() -> Path:
+    cmake = shutil.which("cmake.exe")
+    if cmake:
+        return Path(cmake)
+    finder = (
+        Path(os.environ["ProgramFiles(x86)"])
+        / "Microsoft Visual Studio/Installer/vswhere.exe"
+    )
+    location = "Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+    if finder.is_file():
+        result = subprocess.check_output(
+            [finder, "-latest", "-products", "*", "-find", location, "-utf8"],
+            encoding="utf-8",
+        ).strip()
+        if result:
+            return Path(result)
+    raise SystemExit("Install CMake and Visual Studio C++ Build Tools for x64")
+
+
+def scoop_include() -> Path:
+    if os.getenv("SCOOP_SYSROOT"):
+        root = Path(os.environ["SCOOP_SYSROOT"])
+    else:
+        output = subprocess.check_output(
+            ["scoopup", "show"], encoding="utf-8", cwd=ROOT
+        )
+        root = Path(
+            next(line[6:] for line in output.splitlines() if line.startswith("Root: "))
+        )
+    include = root / "share/scoop/include"
+    if not (include / "scoop_app.h").is_file():
+        raise SystemExit(f"Missing Scoop native-app header in {include}")
+    return include
+
+
+def build_native(sdk: Path, deferred: bool, *, frame_test: bool = False) -> Path:
+    cmake = cmake_path()
+    native = OUT / ("native-deferred" if deferred else "native")
+    run(
+        cmake,
+        "-S",
+        "native/windows",
+        "-B",
+        native / "cmake",
+        "-A",
+        "x64",
+        f"-DCEF_ROOT:PATH={sdk}",
+        f"-DSCOOP_INCLUDE:PATH={scoop_include()}",
+        f"-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE:PATH={native}",
+        f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE:PATH={native}",
+        "-DPROJECT_ARCH=x86_64",
+        "-DUSE_SANDBOX=ON",
+        "-DUSE_ATL=OFF",
+        f"-DSC_CEF_DEFERRED={'ON' if deferred else 'OFF'}",
+        "-Uapi_version" if deferred else "-Dapi_version=15800",
+    )
+    run(
+        cmake,
+        "--build",
+        native / "cmake",
+        "--config",
+        "Release",
+        "--parallel",
+        6,
+        "--target",
+        "cef_frame_test" if frame_test else "cef_host",
+    )
+    return native
+
+
+def hosted_example(kind: str) -> Path:
+    # Keep relative dependency paths unchanged. The Windows bootstrap calls
+    # appInit in a DLL instead of starting a standalone Scoop main executable.
+    source = ROOT / "examples" / kind
+    hosted = OUT / f"hosted-{kind}"
+    hosted.mkdir(exist_ok=True)
+    manifest = (source / "Cone.toml").read_text(encoding="utf-8")
+    (hosted / "Cone.toml").write_text(
+        manifest.replace('kind = "executable"', 'kind = "native-app"'), encoding="utf-8"
+    )
+    if (hosted / "src").exists():
+        shutil.rmtree(hosted / "src")
+    shutil.copytree(source / "src", hosted / "src")
+    entry = (ROOT / "native/windows/entry.scoop").read_text(encoding="utf-8")
+    package = (source / "src/main.scoop").read_text(encoding="utf-8").splitlines()[0]
+    (hosted / "src/entry.scoop").write_text(
+        entry.replace("package scoop.cef.examples", package), encoding="utf-8"
+    )
+    return hosted
+
+
+def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
+    name = APPS[kind]
+    destination = OUT / name
+    with tempfile.TemporaryDirectory(dir=OUT) as staging:
+        app = Path(staging) / name
+        app.mkdir()
+        binary = Path(staging) / "scoop_app.dll"
+        run(
+            "sco.exe",
+            "build",
+            hosted_example(kind),
+            "--release",
+            "--target",
+            TARGET,
+            "--target-dir",
+            ROOT / "target",
+            *(["--offline"] if offline else []),
+            "--library-path",
+            native,
+            "-o",
+            binary,
+        )
+        binary.rename(app / binary.name)
+        shutil.copytree(sdk / "Resources", app, dirs_exist_ok=True)
+        for file in (sdk / "Release").iterdir():
+            if file.suffix in (".dll", ".bin", ".json"):
+                shutil.copy2(file, app)
+        shutil.copy2(sdk / "Release/bootstrapc.exe", app / f"{name}.exe")
+        shutil.copy2(native / "cef_host.dll", app / f"{name}.dll")
+        shutil.copy2(native / "scoop_cef.dll", app)
+        for file in ("LICENSE.txt", "CREDITS.html"):
+            shutil.copy2(sdk / file, app / ("CEF-" + file))
+        if destination.exists():
+            shutil.rmtree(destination)
+        app.rename(destination)
+    print(destination / f"{name}.exe")

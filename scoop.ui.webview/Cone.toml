@@ -6,7 +6,11 @@ name = "scoop.ui.webview"
 version = "0.1.0"
 kind = "library"
 description = "在 Scoop UI 中显示 CEF 离屏页面并转发窗口输入"
-supported-targets = ["aarch64-apple-darwin"]
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc-ucrt",
+]
 
 [[sources]]
 path = "src"
@@ -27,3 +31,23 @@ path = "src"
 
 [[test.sources]]
 path = "tests"
+
+[[sources]]
+path = "platform/darwin"
+when = { os = "darwin" }
+
+[[sources]]
+path = "platform/windows"
+when = { os = "windows" }
+
+[[sources]]
+path = "platform/linux"
+when = { os = "linux" }
+
+[[sources]]
+path = "platform/desktop"
+when = { os = ["linux", "windows"] }
+
+[[sources]]
+path = "platform/direct"
+when = { os = ["darwin", "windows"] }

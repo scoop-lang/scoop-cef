@@ -1,0 +1,21 @@
+package scoop.tests.cef
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.graphics.native.linux.GLESContext
+
+internal const val backendName = "GLES dma-buf"
+
+internal fun importFrame(device: GpuDevice, frame: Frame): Image {
+    @Unsafe {
+        return device
+            .importImage(
+                NativeGpuTexture.GLES(frame.texture.toULong().toUInt()), frame.width, frame.height,
+                NativeGpuFormat.GLES(frame.format.toUInt()), GpuPixelLayout.Rgba8, frame.owner
+            )
+    }
+}
+
+internal fun withTarget(block: (RenderTarget) -> Unit) {
+    GLESContext.createOffscreen().use { context -> context.offscreen(128, 128).use(block) }
+}

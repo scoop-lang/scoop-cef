@@ -1,0 +1,12 @@
+package scoop.ui.webview
+
+import scoop.window.*
+
+// The native bridge translates VK to the current layout's scan code.
+internal fun browserCode(key: PhysicalKey): Int? = when (key) {
+    case Code(KeyCode.NumpadEnter) -> Some(284)
+    case Code(_) -> Some(0)
+    case Unidentified(NativeKeyCode.WindowsScanCode(val value)) -> Some(value.toInt())
+    case Unidentified(NativeKeyCode.WindowsVirtualKey(_)) -> Some(0)
+    else -> None
+}

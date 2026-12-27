@@ -5,7 +5,7 @@ extern "C" {
 #endif
 
 // Single runtime per process, on the OS main thread. All strings are UTF-8
-// NUL-terminated. Success = 1 unless noted. Call before creating NSApplication.
+// NUL-terminated. Success = 1 unless noted. Call before creating UI windows.
 // root may be empty for a temporary profile. UI = 0 for a headless process.
 int32_t sc_initialize(const char *root, int32_t ui);
 const char *sc_error(void); // Last failure, copy immediately.
@@ -52,8 +52,9 @@ typedef struct {
   void (*release)(void *, uint32_t);
 } ScOwner;
 // A successful acquire owns one reference. Release it after import/copy.
-// If device is NULL, request CPU output (BGRA premultiplied). Metal path can
-// also return pixels for a software frame. Width = 0 means no available frame.
+// Device is an MTLDevice, ID3D12Device or current EGLDisplay. A GPU import
+// returns a texture pointer (GLES name encoded in uintptr_t) and native format.
+// Software frames carry BGRA premultiplied pixels. Width = 0 means no frame.
 typedef struct {
   int32_t width, height;
   const void *texture;
@@ -61,13 +62,12 @@ typedef struct {
   const uint8_t *pixels;
   ScOwner owner;
 } ScFrame;
-ScFrame sc_page_frame(void *page, int32_t popup, const void *metal_device);
+ScFrame sc_page_frame(void *page, int32_t popup, const void *device);
 // Subrectangle in texture pixels, excluding alignment padding.
 ScRect sc_frame_visible(void *payload);
 int32_t sc_frame_shared(void *payload);
 void sc_frame_release(void *payload);
-int32_t
-sc_frame_mode(void); // 1 stock CEF with private Metal copy, 2 deferred CEF.
+int32_t sc_frame_mode(void); // 1 stock SDK, 2 deferred SDK.
 // Pointer kind: 0 move, 1 down, 2 up, 3 leave, 4 wheel, 5 capture lost. Button:
 // 0 none, 1 left, 2 middle, 3 right. Flags: 1 shift, 2 ctrl, 4 alt, 8 cmd, 16
 // left, 32 middle, 64 right. Wheel deltas in Chromium pixels.
@@ -75,7 +75,7 @@ void sc_page_pointer(void *page, int32_t kind, float x, float y, int32_t button,
                      int32_t clicks, int32_t flags, float wheel_x,
                      float wheel_y);
 // Key kind: 0 raw down, 1 up, 2 char. vk = Windows virtual key.
-// native_code = mac key code. text = UTF-16 code unit (or 0).
+// native_code = platform scan code. text = UTF-16 code unit (or 0).
 void sc_page_key(void *page, int32_t kind, int32_t vk, int32_t native_code,
                  int32_t text, int32_t flags);
 // Text kind: 0 commit, 1 compose, 2 cancel, 3 finish. Selection in UTF-16.

@@ -3,6 +3,8 @@
 #include "include/cef_render_handler.h"
 #include <memory>
 
+class Paint;
+
 // CEF owns the render handler while the browser is alive. Each image imported
 // by the UI owns its own frame reference, independent of the page and view.
 class Surface final : public CefRenderHandler {
@@ -31,7 +33,7 @@ public:
 #endif
   void SetVisible(bool visible);
   void Resize(int width, int height, float scale);
-  ScFrame Acquire(bool popup, const void *device);
+  ScFrame Acquire(bool is_popup, const void *device);
   bool CapturesFrames() const { return storage_ != nullptr; }
   static bool HasDeferredFrames();
 
@@ -44,7 +46,14 @@ public:
   bool visible = true, attached = false;
 
 private:
-  struct Storage;
+  struct Storage {
+    CefRefPtr<Paint> view, popup;
+  };
   std::unique_ptr<Storage> storage_;
+#ifdef __APPLE__
+  struct Metal;
+  std::shared_ptr<Metal> metal_;
+#endif
+  void Publish(PaintElementType type, CefRefPtr<Paint> image);
   IMPLEMENT_REFCOUNTING(Surface);
 };

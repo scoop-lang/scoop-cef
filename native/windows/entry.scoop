@@ -1,0 +1,16 @@
+package scoop.cef.examples
+
+// The Windows sandbox bootstrap passes UTF-8 argv to the Scoop native app.
+@CLayout
+private struct Arguments(val count: Long, val values: Ptr<Ptr<Int8>>)
+
+@Unsafe
+fun appInit(hostApi: Ptr<Unit>, outAppApi: Ptr<Unit>) {
+    val args = hostApi.cast<Arguments>().load()
+    val values = Array<String>(args.count) { index ->
+        @Unsafe {
+            return@Array String.fromCString(args.values.load(index))
+        }
+    }
+    outAppApi.cast<Int>().store(main(values))
+}

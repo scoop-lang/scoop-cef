@@ -1,0 +1,32 @@
+package scoop.ui.webview
+
+import scoop.graphics.native.*
+
+// Collect GL names retired outside their owning context, including the last
+// images from a detached view. Normal frame presentation never drains.
+internal fun closeFrameDevice(device: GpuDevice) {
+    try {
+        collectFrames(device)
+    } finally {
+        device.close()
+    }
+}
+
+private fun collectFrames(device: GpuDevice) {
+    if (device.backend != GpuBackend.GLES) return
+    device.drain()
+    @Unsafe {
+        device
+            .withNative { native ->
+                @Unsafe {
+                    when (native) {
+                        case GLES(val display, _) -> collectTextures(display)
+                        else -> Unit
+                    }
+                }
+            }
+    }
+}
+
+@Extern(name = "sc_collect_frames", lib = "scoop_cef")
+private fun collectTextures(display: Ptr<Unit>)

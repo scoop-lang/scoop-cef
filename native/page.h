@@ -21,10 +21,10 @@ public:
   // menus are OSR paint layers and do not pass through this hook.
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int,
                      const CefString &, const CefString &,
-                     WindowOpenDisposition, bool, const CefPopupFeatures &,
-                     CefWindowInfo &, CefRefPtr<CefClient> &,
-                     CefBrowserSettings &, CefRefPtr<CefDictionaryValue> &,
-                     bool *) override {
+                     CefLifeSpanHandler::WindowOpenDisposition, bool,
+                     const CefPopupFeatures &, CefWindowInfo &,
+                     CefRefPtr<CefClient> &, CefBrowserSettings &,
+                     CefRefPtr<CefDictionaryValue> &, bool *) override {
     return true;
   }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;

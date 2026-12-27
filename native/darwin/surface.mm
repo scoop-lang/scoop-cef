@@ -1,37 +1,16 @@
 #include "page.h"
+#include "paint.h"
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
 #include <algorithm>
-#include <atomic>
-#include <vector>
 
 namespace {
-#ifdef SC_CEF_DEFERRED
-std::atomic<int> outstanding{0};
-#endif
-
-class Paint final : public CefBaseRefCounted {
+class MetalPaint final : public Paint {
 public:
-  Paint(int w, int h) : width(w), height(h), visible{0, 0, w, h} {}
-  const int width, height;
-  ScRect visible;
+  using Paint::Paint;
   id<MTLTexture> texture = nil;
-  std::vector<uint8_t> pixels;
-#ifdef SC_CEF_DEFERRED
-  CefRefPtr<CefAcceleratedPaintFrame> frame;
-  ~Paint() override {
-    if (frame) {
-      texture = nil;
-      frame = nullptr;
-      --outstanding;
-    }
-  }
-#endif
-
-  ScFrame Acquire(const void *raw_device) {
+  ScFrame Acquire(const void *raw_device) override {
     ScFrame view{};
-    view.width = width;
-    view.height = height;
     if (texture && raw_device &&
         texture.device == (__bridge id<MTLDevice>)raw_device) {
       view.texture = (__bridge const void *)texture;
@@ -52,15 +31,8 @@ public:
         return {};
       view.pixels = pixels.data();
     }
-    AddRef();
-    view.owner = {
-        this, [](void *p) { static_cast<Paint *>(p)->AddRef(); },
-        [](void *p, uint32_t) { static_cast<Paint *>(p)->Release(); }};
-    return view;
+    return Retain(view);
   }
-
-private:
-  IMPLEMENT_REFCOUNTING(Paint);
 };
 
 id<MTLTexture> OpenTexture(id<MTLDevice> device,
@@ -93,15 +65,9 @@ id<MTLTexture> OpenTexture(id<MTLDevice> device,
 }
 } // namespace
 
-struct Surface::Storage {
-  CefRefPtr<Paint> view, popup;
+struct Surface::Metal {
   id<MTLDevice> device = nil;
   id<MTLCommandQueue> copies = nil;
-
-  void Publish(PaintElementType type, CefRefPtr<Paint> image) {
-    (type == PET_POPUP ? popup : view) = std::move(image);
-  }
-
   id<MTLTexture> Open(const CefAcceleratedPaintInfo &info) {
     if (!device)
       device = MTLCreateSystemDefaultDevice();
@@ -118,91 +84,6 @@ struct Surface::Storage {
   }
 };
 
-Surface::Surface(int width, int height, float scale, bool capture)
-    : bounds(0, 0, width, height), scale(scale),
-      storage_(capture ? std::make_unique<Storage>() : nullptr) {}
-Surface::~Surface() = default;
-
-bool Surface::HasDeferredFrames() {
-#ifdef SC_CEF_DEFERRED
-  return outstanding.load() != 0;
-#else
-  return false;
-#endif
-}
-
-void Surface::GetViewRect(CefRefPtr<CefBrowser>, CefRect &rect) {
-  rect = bounds;
-}
-bool Surface::GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo &info) {
-  info.device_scale_factor = scale;
-  info.rect = info.available_rect =
-      CefRect(0, 0, std::max(1280, bounds.width), std::max(720, bounds.height));
-  return true;
-}
-bool Surface::GetScreenPoint(CefRefPtr<CefBrowser>, int x, int y, int &sx,
-                             int &sy) {
-  sx = screen_x + x;
-  sy = screen_y + y;
-  return true;
-}
-
-void Surface::SetVisible(bool value) {
-  if (value == visible)
-    return;
-  visible = value;
-  if (!visible && storage_) {
-    storage_->view = storage_->popup = nullptr;
-    popup = {};
-  }
-  ++revision;
-}
-void Surface::Resize(int width, int height, float value) {
-  bounds = CefRect(0, 0, width, height);
-  scale = value;
-  if (storage_)
-    storage_->popup = nullptr;
-  popup = {};
-  ++revision;
-}
-void Surface::OnPopupShow(CefRefPtr<CefBrowser> browser, bool shown) {
-  if (!shown) {
-    popup = {};
-    if (storage_)
-      storage_->popup = nullptr;
-    if (visible)
-      browser->GetHost()->Invalidate(PET_VIEW);
-  }
-  ++revision;
-}
-void Surface::OnPopupSize(CefRefPtr<CefBrowser>, const CefRect &rect) {
-  popup = {rect.x, rect.y, rect.width, rect.height};
-  ++revision;
-}
-void Surface::OnImeCompositionRangeChanged(CefRefPtr<CefBrowser>,
-                                           const CefRange &,
-                                           const RectList &positions) {
-  if (positions.empty()) {
-    caret = {};
-  } else {
-    auto &r = positions.back();
-    caret = {r.x + r.width, r.y, 1, r.height};
-  }
-  ++revision;
-}
-
-void Surface::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type,
-                      const RectList &, const void *pixels, int width,
-                      int height) {
-  if (!storage_ || !visible || !pixels || width <= 0 || height <= 0)
-    return;
-  CefRefPtr<Paint> image = new Paint(width, height);
-  auto *begin = static_cast<const uint8_t *>(pixels);
-  image->pixels.assign(begin, begin + size_t(width) * height * 4);
-  storage_->Publish(type, std::move(image));
-  ++revision;
-}
-
 #ifdef SC_CEF_DEFERRED
 bool Surface::OnAcceleratedPaintWithFrame(
     CefRefPtr<CefBrowser>, PaintElementType type, const RectList &,
@@ -213,18 +94,19 @@ bool Surface::OnAcceleratedPaintWithFrame(
   if (!frame)
     return false;
   @autoreleasepool {
-    auto texture = storage_->Open(info);
+    if (!metal_)
+      metal_ = std::make_shared<Metal>();
+    auto texture = metal_->Open(info);
     if (!texture)
       return true;
     auto r = info.extra.visible_rect;
     // Skia samples the visible subrectangle of the original padded texture.
-    CefRefPtr<Paint> image = new Paint(int(texture.width), int(texture.height));
+    CefRefPtr<MetalPaint> image =
+        new MetalPaint(int(texture.width), int(texture.height));
     image->visible = {r.x, r.y, r.width, r.height};
     image->texture = texture;
-    image->frame = std::move(frame);
-    ++outstanding;
-    storage_->Publish(type, std::move(image));
-    ++revision;
+    image->Hold(std::move(frame));
+    Publish(type, std::move(image));
     return true;
   }
 }
@@ -236,14 +118,16 @@ void Surface::OnAcceleratedPaint(CefRefPtr<CefBrowser>, PaintElementType type,
   if (!storage_ || !visible)
     return;
   @autoreleasepool {
-    auto source = storage_->Open(info);
+    if (!metal_)
+      metal_ = std::make_shared<Metal>();
+    auto source = metal_->Open(info);
     if (!source)
       return;
     auto r = info.extra.visible_rect;
     // Stock CEF recycles the IOSurface on callback return. Only wait for this
     // blit, on a separate queue. Never wait on the application's render queue.
-    if (!storage_->copies)
-      storage_->copies = [storage_->device newCommandQueue];
+    if (!metal_->copies)
+      metal_->copies = [metal_->device newCommandQueue];
     auto desc = [MTLTextureDescriptor
         texture2DDescriptorWithPixelFormat:source.pixelFormat
                                      width:r.width
@@ -251,8 +135,8 @@ void Surface::OnAcceleratedPaint(CefRefPtr<CefBrowser>, PaintElementType type,
                                  mipmapped:NO];
     desc.usage = MTLTextureUsageShaderRead;
     desc.storageMode = MTLStorageModeShared;
-    auto texture = [storage_->device newTextureWithDescriptor:desc];
-    auto command = [storage_->copies commandBuffer];
+    auto texture = [metal_->device newTextureWithDescriptor:desc];
+    auto command = [metal_->copies commandBuffer];
     auto blit = [command blitCommandEncoder];
     if (!texture || !blit) {
       SetError("Could not allocate the Metal frame copy");
@@ -274,40 +158,8 @@ void Surface::OnAcceleratedPaint(CefRefPtr<CefBrowser>, PaintElementType type,
       SetError("Metal failed to copy the CEF IOSurface");
       return;
     }
-    CefRefPtr<Paint> image = new Paint(r.width, r.height);
+    CefRefPtr<MetalPaint> image = new MetalPaint(r.width, r.height);
     image->texture = texture;
-    storage_->Publish(type, std::move(image));
-    ++revision;
+    Publish(type, std::move(image));
   }
-}
-
-ScFrame Surface::Acquire(bool popup, const void *device) {
-  if (!storage_ || !visible)
-    return {};
-  auto &image = popup ? storage_->popup : storage_->view;
-  return image ? image->Acquire(device) : ScFrame{};
-}
-
-extern "C" {
-int32_t sc_frame_mode() {
-#ifdef SC_CEF_DEFERRED
-  return 2;
-#else
-  return 1;
-#endif
-}
-ScRect sc_frame_visible(void *frame) {
-  return frame ? static_cast<Paint *>(frame)->visible : ScRect{};
-}
-int32_t sc_frame_shared(void *frame) {
-#ifdef SC_CEF_DEFERRED
-  return frame && static_cast<Paint *>(frame)->frame ? 1 : 0;
-#else
-  return 0;
-#endif
-}
-void sc_frame_release(void *frame) {
-  if (frame)
-    static_cast<Paint *>(frame)->Release();
-}
 }

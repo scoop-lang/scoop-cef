@@ -1,6 +1,8 @@
 package scoop.ui.webview
 
 import scoop.graphics.Image
+import scoop.graphics.GraphicsException
+import scoop.graphics.native.GpuBackend
 import scoop.graphics.RasterSurface
 import scoop.graphics.Point
 import scoop.graphics.Rect
@@ -11,7 +13,18 @@ import scoop.window.*
 @Test
 private class BrowserInputTest {
     @Test
-    fun `AppKit composition keeps only marked text and commits it once`() {
+    fun `frame reporting distinguishes callback copies from shared imports`() {
+        assertEquals(BrowserFrameSource.MetalCopy, frameSource(GpuBackend.Metal, false))
+        assertEquals(BrowserFrameSource.SharedMetal, frameSource(GpuBackend.Metal, true))
+        assertEquals(BrowserFrameSource.D3D12Copy, frameSource(GpuBackend.D3D12, false))
+        assertEquals(BrowserFrameSource.SharedD3D12, frameSource(GpuBackend.D3D12, true))
+        assertEquals(BrowserFrameSource.SharedGLES, frameSource(GpuBackend.GLES, true))
+        assertFailsWith<GraphicsException> { frameSource(GpuBackend.GLES, false) }
+        assertFailsWith<GraphicsException> { frameSource(GpuBackend.Vulkan, true) }
+    }
+
+    @Test
+    fun `IME composition keeps only marked text and commits it once`() {
         val replacement = TextReplacement.CurrentSelection
         val marked = compose(
             emptyComposition(0L),
