@@ -214,8 +214,6 @@ internal suspend fun checkBrowser(
     input.expect("events.input === true && document.getElementById('note').value === '中文'")
     input.click("apply")
     input.expect("document.getElementById('caption').textContent === '中文'")
-    input.wheel()
-    input.expect("events.wheel === true")
     val current = awaitFrame(frames, initial.revision, cpu, "input")
     input.click("tone")
     val popup = awaitFrame(frames, current.revision, cpu, "opening select") { value ->
@@ -251,6 +249,10 @@ internal suspend fun checkBrowser(
     val remounted = awaitFrame(frames, resized.revision, cpu, "remount")
     input.click("apply")
     input.expect("document.getElementById('caption').textContent === '再见'")
+    // Wheel dispatch can precede the compositor scroll. Exercise it after the
+    // last coordinate-based click so a late scroll cannot close the menu.
+    input.wheel()
+    input.expect("events.wheel === true")
     val frame = if (cpu) remounted else animate(page, frames, remounted)
     frames.checkSource()
     val source = sourceName(frame.source)
