@@ -1,0 +1,246 @@
+package scoop.cef
+
+import scoop.io.encoding.Base64
+import scoop.json.*
+import scoop.time.Duration
+
+/**
+ * One off-screen browser shared by automation and an optional view.
+ * All operations belong to the runtime thread. Suspending calls drive CEF
+ * while waiting and can run inside a scoop.asyncio or desktop application loop.
+ */
+public class Page internal constructor(
+    private val context: BrowserContext,
+    private var handle: Ptr<Unit>?
+) : Closeable {
+    private var navigating = false
+
+    public val isClosed: Boolean
+        get() {
+            context.runtime.checkThread()
+            val raw = handle ?: return true
+            @Unsafe {
+                return pageReady(raw) < 0
+            }
+        }
+
+    private fun address(): Ptr<Unit> {
+        context.runtime.checkThread()
+        return handle ?: throw IllegalStateException(Some("Page is closed"))
+    }
+
+    /**
+     * Borrow this page's bridge handle for a synchronous native view operation.
+     * Never keep the pointer across a suspension or release it from client code.
+     */
+    @Unsafe
+    public fun nativeHandle(): Ptr<Unit> = address()
+
+    /** The most recent main-frame URL reported by CEF. */
+    public val url: String
+        get() {
+            @Unsafe {
+                return String.fromCString(pageUrl(address()) ?: throw bridgeFailure())
+            }
+        }
+
+    /** The most recent title reported by CEF. */
+    public val title: String
+        get() {
+            @Unsafe {
+                return String.fromCString(pageTitle(address()) ?: throw bridgeFailure())
+            }
+        }
+
+    /** Set the viewport in device-independent pixels and the display scale. */
+    public fun resize(width: Int, height: Int, scale: Float = 1.0f) {
+        @Unsafe {
+            if (resizePage(address(), width, height, scale) != 1) throw bridgeFailure()
+        }
+    }
+
+    /** Wait for the initial browser and DevTools observer to become available. */
+    public suspend fun waitUntilReady(timeout: Duration = Duration.seconds(30L)) {
+        ready(Deadline("browser startup", timeout))
+    }
+
+    private suspend fun ready(deadline: Deadline) {
+        ensureActive()
+        val _ = deadline.remaining()
+        @Unsafe {
+            while (!completed(pageReady(address())))
+                deadline.pause(context.runtime)
+        }
+    }
+
+    /** Navigate the main frame and wait for its document to load. */
+    public suspend fun goto(url: String, timeout: Duration = Duration.seconds(30L)) {
+        val deadline = Deadline("navigation", timeout)
+        context.runtime.checkThread()
+        if (navigating) throw IllegalStateException(Some("A navigation is already pending"))
+        navigating = true
+        try {
+            // CEF reports loading=false after both success and cancellation.
+            // Check this navigation's own result before waiting for page load.
+            val params = jsonObject { add("url", JsonValue.fromString(url)) }
+            val response = send("Page.navigate", params, deadline)
+            when (response["errorText"]) {
+                case Some(val error) -> throw CefException(error.asString())
+                case None -> {}
+            }
+            if (response["isDownload"]?.asBoolean() == Some(true))
+                throw CefException("Navigation started a download")
+            @Unsafe {
+                while (!completed(pageLoaded(address())))
+                    deadline.pause(context.runtime)
+            }
+        } finally {
+            navigating = false
+        }
+    }
+
+    /** Load UTF-8 HTML as a data URL with an opaque origin. */
+    public suspend fun setContent(html: String, timeout: Duration = Duration.seconds(30L)) {
+        goto(
+            "data:text/html;charset=utf-8;base64," + Base64.Default.encode(html.toByteArray()),
+            timeout
+        )
+    }
+
+    /** Send a DevTools method directly to this browser and return its result object. */
+    public suspend fun cdp(
+        method: String,
+        params: JsonValue = jsonObject(),
+        timeout: Duration = Duration.seconds(30L)
+    ): JsonValue = send(method, params, Deadline(method, timeout))
+
+    internal suspend fun send(method: String, params: JsonValue, deadline: Deadline): JsonValue {
+        if (params.kind != JsonValueKind.Object)
+            throw IllegalArgumentException(Some("DevTools parameters must be a JSON object"))
+        ready(deadline)
+        val id = beginCall(method, Json.stringify(params))
+        try {
+            awaitResult(id, deadline)
+            @Unsafe {
+                val result = callJson(address(), id) ?:
+                    throw CefException("DevTools lost its result")
+                return Json.parse(String.fromCString(result))
+            }
+        } finally {
+            // Closing a page already discards all of its pending requests.
+            @Unsafe {
+                if (!isClosed) forgetCall(address(), id)
+            }
+        }
+    }
+
+    // Queue a complete gesture before suspending. Cancellation during a
+    // button/key press must not leave the browser waiting for its release.
+    internal suspend fun sendInput(method: String, events: Array<JsonValue>, deadline: Deadline) {
+        ready(deadline)
+        val ids = ArrayList<Int>()
+        try {
+            for (event in events)
+                ids.add(beginCall(method, Json.stringify(event)))
+            for (id in ids)
+                awaitResult(id, deadline)
+        } finally {
+            @Unsafe {
+                if (!isClosed) {
+                    for (id in ids)
+                        forgetCall(address(), id)
+                }
+            }
+        }
+    }
+
+    private suspend fun awaitResult(id: Int, deadline: Deadline) {
+        @Unsafe {
+            while (!completed(callResult(address(), id)))
+                deadline.pause(context.runtime)
+        }
+    }
+
+    private fun beginCall(method: String, params: String): Int {
+        @Unsafe {
+            val id = method
+                .withCString { name ->
+                    @Unsafe {
+                        return@withCString params
+                            .withCString { arguments ->
+                                @Unsafe {
+                                    return@withCString callMethod(address(), name, arguments)
+                                }
+                            }
+                    }
+                }
+            if (id <= 0) throw bridgeFailure()
+            return id
+        }
+    }
+
+    /** Evaluate JavaScript, await a promise and return a JSON snapshot. Undefined maps to JSON null. */
+    public suspend fun evaluate(
+        expression: String,
+        timeout: Duration = Duration.seconds(30L)
+    ): JsonValue = runScript(expression, Deadline("JavaScript evaluation", timeout))
+
+    internal suspend fun runScript(expression: String, deadline: Deadline): JsonValue {
+        val remaining = deadline.remaining().inWholeMilliseconds
+        val params = jsonObject {
+            add("expression", JsonValue.fromString(expression))
+            add("awaitPromise", JsonValue.fromBoolean(true))
+            add("returnByValue", JsonValue.fromBoolean(true))
+            add("timeout", JsonValue.fromLong(if (remaining < 1L) 1L else remaining))
+        }
+        return evaluationValue(send("Runtime.evaluate", params, deadline))
+    }
+
+    /** Wait until the main document contains an element matching the CSS selector. */
+    public suspend fun waitForSelector(
+        selector: String,
+        timeout: Duration = Duration.seconds(30L)
+    ) {
+        val deadline = Deadline(f"selector ${selector}", timeout)
+        val query = "document.querySelector(" + selectorLiteral(selector) + ") !== null"
+        while (!runScript(query, deadline).asBoolean())
+            deadline.pause(context.runtime)
+    }
+
+    /** Scroll the first matching element into view, hit-test and send trusted pointer input. */
+    public suspend fun click(selector: String, timeout: Duration = Duration.seconds(30L)) {
+        performClick(this, selector, Deadline(f"click ${selector}", timeout))
+    }
+
+    /** Focus a text control or contenteditable element and replace its text using browser input. */
+    public suspend fun fill(
+        selector: String,
+        value: String,
+        timeout: Duration = Duration.seconds(30L)
+    ) {
+        performFill(this, selector, value, Deadline(f"fill ${selector}", timeout))
+    }
+
+    /** Capture the viewport as PNG bytes, independently of any attached UI. */
+    public suspend fun screenshot(timeout: Duration = Duration.seconds(30L)): Array<Byte> {
+        val params = jsonObject { add("format", JsonValue.fromString("png")) }
+        val response = cdp("Page.captureScreenshot", params, timeout)
+        val encoded = response["data"] ?: throw CefException("DevTools returned no screenshot")
+        return Base64.Default.decode(encoded.asString())
+    }
+
+    internal suspend fun retry(deadline: Deadline) {
+        deadline.pause(context.runtime)
+    }
+
+    /** Invalidate this handle and request asynchronous browser shutdown. */
+    public override fun close() {
+        context.runtime.checkThread()
+        val raw = handle ?: return
+        handle = None
+        @Unsafe {
+            closePage(raw)
+        }
+        context.detach(this)
+    }
+}

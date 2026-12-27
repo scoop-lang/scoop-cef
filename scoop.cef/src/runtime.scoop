@@ -1,0 +1,150 @@
+package scoop.cef
+
+import scoop.platform.concurrent.currentThreadId
+
+/**
+ * One CEF runtime per process. Create, pump and close on the main thread.
+ * Closing the runtime also closes its contexts and their pages.
+ */
+public class CefRuntime private constructor() : Closeable {
+    private val owner = currentThreadId()
+    private val contexts = ArrayList<BrowserContext>()
+    private var closed = false
+
+    public companion object {
+        /**
+         * Start before creating a desktop application. Set ui for an external
+         * UI host. An empty root selects a temporary profile directory.
+         */
+        public fun start(ui: Boolean = false, root: String = ""): CefRuntime {
+            @Unsafe {
+                val status = root
+                    .withCString { path ->
+                        @Unsafe {
+                            return@withCString initializeCef(path, if (ui) 1 else 0)
+                        }
+                    }
+                if (status != 1) throw bridgeFailure()
+            }
+            return CefRuntime()
+        }
+    }
+
+    public val isClosed: Boolean
+        get() {
+            checkThread()
+            return closed
+        }
+
+    internal fun checkThread() {
+        if (currentThreadId() != owner)
+            throw IllegalStateException(Some("CEF must be used on its main thread"))
+    }
+
+    /**
+     * Run one non-blocking CEF iteration. The return value is the suggested
+     * delay in milliseconds for the host's next iteration.
+     */
+    public fun pump(): Int {
+        if (isClosed) throw IllegalStateException(Some("CEF runtime is closed"))
+        @Unsafe {
+            val delay = pumpCef()
+            if (delay < 0) throw bridgeFailure()
+            return delay
+        }
+    }
+
+    /** Create an isolated in-memory session or open a named profile. */
+    public fun newContext(name: String = ""): BrowserContext {
+        if (isClosed) throw IllegalStateException(Some("CEF runtime is closed"))
+        @Unsafe {
+            val handle = name
+                .withCString { text ->
+                    @Unsafe {
+                        return@withCString createContext(text)
+                    }
+                } ?:
+                throw bridgeFailure()
+            val context = BrowserContext(this, Some(handle))
+            contexts.add(context)
+            return context
+        }
+    }
+
+    internal fun detach(child: BrowserContext) {
+        for (index in 0L..<contexts.size) {
+            if (contexts[index] === child) {
+                contexts.removeAt(index)
+                return
+            }
+        }
+    }
+
+    /** Wait for the final browser close callbacks before shutting CEF down. */
+    public override fun close() {
+        if (isClosed) return
+        while (contexts.size != 0L)
+            contexts[contexts.size - 1L].close()
+        @Unsafe {
+            if (shutdownCef() != 1) throw bridgeFailure()
+        }
+        closed = true
+    }
+}
+
+/** Pages in a context share browser storage. Other in-memory contexts are isolated. */
+public class BrowserContext internal constructor(
+    internal val runtime: CefRuntime,
+    private var handle: Ptr<Unit>?
+) : Closeable {
+    private val pages = ArrayList<Page>()
+
+    public val isClosed: Boolean
+        get() {
+            runtime.checkThread()
+            return handle == None
+        }
+
+    /**
+     * Start a windowless browser. Width and height use device-independent pixels.
+     * Use accelerated rendering for a GPU-backed view. Actions await readiness.
+     */
+    public fun newPage(
+        width: Int = 800,
+        height: Int = 600,
+        scale: Float = 1.0f,
+        accelerated: Boolean = false
+    ): Page {
+        runtime.checkThread()
+        val context = handle ?: throw IllegalStateException(Some("Browser context is closed"))
+        @Unsafe {
+            val raw = createPage(context, width, height, scale, if (accelerated) 1 else 0) ?:
+                throw bridgeFailure()
+            val page = Page(this, Some(raw))
+            pages.add(page)
+            return page
+        }
+    }
+
+    internal fun detach(child: Page) {
+        for (index in 0L..<pages.size) {
+            if (pages[index] === child) {
+                pages.removeAt(index)
+                return
+            }
+        }
+    }
+
+    /** Close every page in this context and release the session. */
+    public override fun close() {
+        runtime.checkThread()
+        val raw = handle ?: return
+        while (pages.size != 0L)
+            pages[pages.size - 1L].close()
+        handle = None
+        @Unsafe {
+            releaseContext(raw)
+        }
+        runtime.detach(this)
+    }
+}

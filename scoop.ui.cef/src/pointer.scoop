@@ -1,0 +1,170 @@
+package scoop.ui.cef
+
+import scoop.cef.Page
+import scoop.graphics.Point
+import scoop.surface.*
+import scoop.window.*
+
+internal fun browserButton(button: MouseButton): Int = when (button) {
+    case Left -> 1
+    case Middle -> 2
+    case Right -> 3
+    case Other(_) -> 0
+}
+
+// CEF accepts integral pixel deltas. Keep trackpad fractions between events.
+internal class WheelPixels {
+    private var x = 0.0
+    private var y = 0.0
+
+    fun take(delta: InputScrollDelta): Point {
+        when (delta) {
+            case Lines(val dx, val dy) -> {
+                x += dx * 40.0
+                y += dy * 40.0
+            }
+
+            case Pixels(val dx, val dy) -> {
+                x += dx
+                y += dy
+            }
+        }
+        val pixels = Point(x.toInt().toDouble(), y.toInt().toDouble())
+        x -= pixels.x
+        y -= pixels.y
+        return pixels
+    }
+
+    fun reset() {
+        x = 0.0
+        y = 0.0
+    }
+}
+
+private fun browserCursor(icon: Int): CursorIcon = when (icon) {
+    1 -> CursorIcon.Text
+    2 -> CursorIcon.Pointer
+    3 -> CursorIcon.Crosshair
+    4 -> CursorIcon.Grab
+    5 -> CursorIcon.NotAllowed
+    6 -> CursorIcon.ResizeHorizontal
+    7 -> CursorIcon.ResizeVertical
+    else -> CursorIcon.Default
+}
+
+internal class BrowserPointer(private val window: Window, private val area: InputArea) {
+    private var buttons = 0
+    private var position = Point(0.0, 0.0)
+    private var inside = false
+    private var cursor = CursorIcon.Default
+    private val wheel = WheelPixels()
+
+    private fun setCursor(next: CursorIcon) {
+        if (cursor != next && window.state == WindowState.Open) {
+            window.setCursorIcon(next)
+            cursor = next
+        }
+    }
+
+    fun refreshCursor(page: Page) {
+        if (inside && !page.isClosed) {
+            @Unsafe {
+                setCursor(browserCursor(pageCursor(page.nativeHandle())))
+            }
+        }
+    }
+
+    private fun send(
+        page: Page,
+        kind: Int,
+        flags: Int = 0,
+        button: Int = 0,
+        clicks: Int = 0,
+        dx: Float = 0.0f,
+        dy: Float = 0.0f
+    ) {
+        if (page.isClosed) return
+        @Unsafe {
+            pagePointer(
+                page.nativeHandle(), kind, position.x.toFloat(), position.y.toFloat(),
+                button, clicks, flags or buttons, dx, dy
+            )
+        }
+    }
+
+    fun leave(page: Page) {
+        inside = false
+        wheel.reset()
+        setCursor(CursorIcon.Default)
+        send(page, 3)
+    }
+
+    fun cancel(page: Page) {
+        if (buttons != 0) {
+            buttons = 0
+            send(page, 5)
+            area.scope.cancelPointerClaim()
+        }
+        if (inside) leave(page)
+    }
+
+    fun route(page: Page, event: InputPointerEvent, local: Point?): Boolean {
+        position = local ?: return false
+        // RoutedEventContext already removed ancestor transforms and backing scale.
+        inside = true
+        when (event) {
+            case Moved(val pointer) -> send(page, 0, pointer.state.modifiers.browserFlags())
+
+            case Entered(val pointer) -> {
+                send(page, 0, pointer.state.modifiers.browserFlags())
+                refreshCursor(page)
+            }
+
+            case Button(val pointer, val mouse, val state, val count) -> {
+                val button = browserButton(mouse)
+                if (button == 0) return false
+                val down = state == ElementState.Pressed
+                val mask = 8 shl button.toLong()
+                if (down) {
+                    area.requestFocus(FocusOrigin.Pointer)
+                    if (!area.scope.claimPointer(mouse)) return false
+                    buttons = buttons or mask
+                } else {
+                    if ((buttons and mask) == 0) return false
+                    buttons -= mask
+                }
+                send(
+                    page,
+                    if (down) 1 else 2,
+                    pointer.state.modifiers.browserFlags(),
+                    button,
+                    count
+                )
+            }
+
+            case Wheel(val pointer, val delta, _, _) -> {
+                val motion = wheel.take(delta)
+                if (motion.x != 0.0 || motion.y != 0.0)
+                    send(
+                        page, 4, pointer.state.modifiers.browserFlags(),
+                        dx = motion.x.toFloat(), dy = motion.y.toFloat()
+                    )
+            }
+
+            else -> return false
+        }
+        return true
+    }
+
+    fun ended(page: Page, event: InputEvent) {
+        // A parent may consume the release after the browser claimed the press.
+        when (event) {
+            case Pointer(InputPointerEvent.Button(_, val button, ElementState.Released, _)) -> {
+                val id = browserButton(button)
+                if (id != 0 && (buttons and (8 shl id.toLong())) != 0) cancel(page)
+            }
+
+            else -> Unit
+        }
+    }
+}

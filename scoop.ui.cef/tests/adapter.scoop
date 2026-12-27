@@ -1,0 +1,142 @@
+package scoop.ui.cef
+
+import scoop.graphics.Image
+import scoop.graphics.RasterSurface
+import scoop.graphics.Point
+import scoop.graphics.Rect
+import scoop.surface.InputScrollDelta
+import scoop.test.*
+import scoop.window.*
+
+@Test
+private class BrowserInputTest {
+    @Test
+    fun `AppKit composition keeps only marked text and commits it once`() {
+        val replacement = TextReplacement.CurrentSelection
+        val marked = compose(
+            emptyComposition(0L),
+            TextInputBatch(
+                Some(0L),
+                [TextInputOperation.Preedit("zhong", Some(Utf8Selection(0L, 5L)), replacement)]
+            )
+        )
+        assertEquals("", marked.commit)
+        assertEquals("zhong", marked.state.surroundingText)
+        assertEquals(Some(Utf8Range(0L, 5L)), marked.state.markedRange)
+        val next = compose(
+            marked.state,
+            TextInputBatch(
+                Some(1L),
+                [
+                    TextInputOperation.Commit("中", replacement),
+                    TextInputOperation.Preedit("wen", Some(Utf8Selection(3L, 0L)), replacement)
+                ]
+            )
+        )
+        assertEquals("中", next.commit)
+        assertEquals("wen", next.state.surroundingText)
+        assertEquals(Utf8Selection(3L, 0L), next.state.selection)
+        val done = compose(
+            next.state,
+            TextInputBatch(Some(2L), [TextInputOperation.Commit("文", replacement)])
+        )
+        assertEquals("文", done.commit)
+        assertEquals("", done.state.surroundingText)
+        assertEquals(None, done.state.markedRange)
+        assertEquals(3L, done.state.revision)
+    }
+
+    @Test
+    fun `unmark commits while empty preedit cancels and stale updates are rejected`() {
+        val replacement = TextReplacement.CurrentSelection
+        val marked = compose(
+            emptyComposition(0L),
+            TextInputBatch(None, [TextInputOperation.Preedit("海", None, replacement)])
+        )
+            .state
+        val finish = compose(marked, TextInputBatch(None, [TextInputOperation.ClearPreedit]))
+        assertEquals("海", finish.commit)
+        assertEquals(None, finish.state.markedRange)
+        val cancel = compose(
+            marked,
+            TextInputBatch(None, [TextInputOperation.Preedit("", None, replacement)])
+        )
+        assertEquals("", cancel.commit)
+        assertEquals(None, cancel.state.markedRange)
+        assertFailsWith<IllegalStateException> {
+            compose(marked, TextInputBatch(Some(0L), [TextInputOperation.Commit("旧", replacement)]))
+        }
+    }
+
+    @Test
+    fun `UTF-8 caret positions become UTF-16 code units including surrogate pairs`() {
+        val text = "a😀中文"
+        assertEquals(0, utf16Offset(text, 0L))
+        assertEquals(1, utf16Offset(text, 1L))
+        assertEquals(3, utf16Offset(text, 5L))
+        assertEquals(4, utf16Offset(text, 8L))
+        assertEquals(5, utf16Offset(text, text.byteLength))
+    }
+
+    @Test
+    fun `wheel retains fractional pixel movement on both axes until leave`() {
+        val wheel = WheelPixels()
+        assertEquals(Point(0.0, 0.0), wheel.take(InputScrollDelta.Pixels(0.75, -0.5)))
+        assertEquals(Point(1.0, -1.0), wheel.take(InputScrollDelta.Pixels(0.75, -0.75)))
+        wheel.reset()
+        assertEquals(Point(0.0, 0.0), wheel.take(InputScrollDelta.Pixels(0.5, -0.75)))
+        assertEquals(Point(40.0, -80.0), wheel.take(InputScrollDelta.Lines(1.0, -2.0)))
+    }
+
+    @Test
+    fun `input mappings preserve modifier combinations, button order and key meaning`() {
+        val sides = ModifierSides(None, None)
+        val flags = Modifiers(true, false, true, true, false, false, sides, sides, sides, sides)
+        assertEquals(13, flags.browserFlags())
+        assertEquals(1, browserButton(MouseButton.Left))
+        assertEquals(2, browserButton(MouseButton.Middle))
+        assertEquals(3, browserButton(MouseButton.Right))
+        assertEquals(0, browserButton(MouseButton.Other(3u)))
+        assertEquals(65, virtualKey(KeyCode.KeyA))
+        assertEquals(37, virtualKey(KeyCode.ArrowLeft))
+        assertEquals(13, virtualKey(KeyCode.NumpadEnter))
+        assertEquals(4, editCode(TextEditCommand.Undo))
+        assertEquals(5, editCode(TextEditCommand.Redo))
+    }
+
+    @Test
+    fun `DIP geometry rounds the viewport once and preserves popup offsets`() {
+        assertEquals(1, browserExtent(0.1))
+        assertEquals(803, browserExtent(802.5))
+        assertEquals(802, browserExtent(802.49))
+        assertEquals(Some(Rect(-5.0, 12.0, 130.0, 300.0)), BrowserRect(-5, 12, 130, 300).rect())
+        assertEquals(None, BrowserRect(0, 0, 0, 0).rect())
+    }
+
+    @Test
+    fun `scaled visible region excludes every adjacent padding pixel`() {
+        // A single green texel surrounded by red padding on all four sides.
+        val pixels = Array<Byte>(36L) { index ->
+            val channel = index % 4L
+            val color = if (index / 4L == 4L) 1L else 0L
+            if (channel == 3L || channel == color) 255.toByte() else 0.toByte()
+        }
+        Image
+            .fromRgba(3, 3, pixels)
+            .use { image ->
+                val region = BrowserRect(1, 1, 1, 1).region(image)
+                assertEquals(1, region.pixelWidth)
+                assertEquals(1, region.pixelHeight)
+                RasterSurface(11, 9)
+                    .use { target ->
+                        target
+                            .draw { canvas -> canvas.drawImage(region, Rect(0.0, 0.0, 11.0, 9.0)) }
+                        val result = target.readPixels()
+                        for (index in 0L..<99L) {
+                            assertEquals(0, result[index * 4L].toUByte().toInt())
+                            assertEquals(255, result[index * 4L + 1L].toUByte().toInt())
+                        }
+                    }
+            }
+    }
+}

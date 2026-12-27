@@ -1,0 +1,253 @@
+package scoop.cef.examples
+
+import scoop.asyncio.currentEventLoop
+import scoop.cef.*
+import scoop.json.*
+import scoop.platform.fs.Path
+import scoop.platform.fs.writeAllBytes
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.time.Duration
+import scoop.text.substringBefore
+
+private val installForm = """
+(() => {
+    document.title = 'Scoop CEF';
+    document.body.innerHTML = '<h1>Headless automation</h1>';
+    setTimeout(() => {
+        const input = document.createElement('input');
+        input.id = 'query';
+        input.value = 'replace me';
+        input.oninput = e => window.trustedInput = e.isTrusted;
+        const button = document.createElement('button');
+        button.textContent = 'Submit';
+        button.dataset.test = "Scoop's button";
+        button.onclick = event => {
+            const output = document.createElement('p');
+            output.id = 'result';
+            output.textContent = input.value;
+            window.trustedClick = event.isTrusted;
+            document.body.append(output);
+        };
+        document.body.append(input, button);
+    }, 80);
+})()
+"""
+
+private fun verify(ok: Boolean, message: String) {
+    if (!ok) throw IllegalStateException(Some(message))
+}
+
+internal suspend fun selfTest(
+    runtime: CefRuntime,
+    context: BrowserContext,
+    page: Page,
+    origin: String?,
+    output: String?
+) {
+    when (origin) {
+        case Some(val url) -> testSessions(runtime, context, page, url)
+        case None -> page.setContent("<!doctype html><meta charset=utf-8><body></body>")
+    }
+    val _ = page.evaluate(installForm)
+    page.waitForSelector("#query")
+    page.fill("#query", "")
+    verify(page.evaluate("document.querySelector('#query').value").asString() == "", "clear failed")
+    val text = "你好，Scoop! 🍦 ' \" \\"
+    page.fill("#query", text)
+    page.click("button[data-test=\"Scoop's button\"]")
+    page.waitForSelector("#result")
+    val data = page
+        .evaluate(
+            "Promise.resolve([document.querySelector('#result').textContent, trustedInput, trustedClick])"
+        )
+    verify(data[0L].asString() == text, "text input did not round-trip")
+    verify(data[1L].asBoolean() && data[2L].asBoolean(), "input or click was synthetic")
+    verify(page.title == "Scoop CEF", "page title did not update")
+    println(Json.stringify(data))
+
+    val png = page.screenshot()
+    verify(
+        png.size >
+            24L &&
+            png[0L].toUByte().toInt() ==
+            137 &&
+            png[1L].toInt() ==
+            80 &&
+            png[2L].toInt() ==
+            78 &&
+            png[3L].toInt() ==
+            71,
+        "invalid PNG"
+    )
+    when (output) {
+        case Some(val path) -> Path.fromString(path).writeAllBytes(png)
+        case None -> {}
+    }
+    testRecovery(page)
+    testCancellation(page)
+    testClose(page)
+    context.close()
+    verify(context.isClosed, "context did not close")
+}
+
+private suspend fun testSessions(
+    runtime: CefRuntime,
+    context: BrowserContext,
+    page: Page,
+    url: String
+) {
+    page.goto(url)
+    val base = page.url.substringBefore('#')
+    val read = "localStorage.getItem('scoop-test')"
+    val _ = page.evaluate("localStorage.setItem('scoop-test', 'shared'); window.beforeReload = 1")
+    page.goto(base, Duration.seconds(5L))
+    verify(
+        page.evaluate("typeof window.beforeReload === 'undefined'").asBoolean(),
+        "same-URL navigation did not reload"
+    )
+    verify(page.evaluate(read).asString() == "shared", "reload lost session storage")
+    val _ = page.evaluate("window.sameDocument = true")
+    for (hash in ["#first", "#second"]) {
+        page.goto(base + hash, Duration.seconds(5L))
+        verify(page.url == base + hash, "fragment URL did not change")
+        verify(page.evaluate("location.hash").asString() == hash, "incorrect document fragment")
+        verify(
+            page.evaluate("window.sameDocument === true").asBoolean(),
+            "fragment replaced the document"
+        )
+    }
+    println("Reload and fragment navigation passed")
+    val sibling = context.newPage()
+    sibling.goto(url)
+    verify(sibling.evaluate(read).asString() == "shared", "session storage was not shared")
+    // scripts/test.py supplies additional routes. A plain HTTP page also works.
+    if (sibling.evaluate("document.body.hasAttribute('data-scoop-navigation')").asBoolean())
+        testNavigation(sibling, base)
+    testBrowserClose(runtime, sibling)
+    sibling.close()
+
+    val isolated = runtime.newContext()
+    val other = isolated.newPage()
+    other.goto(url)
+    verify(other.evaluate(read).kind == JsonValueKind.Null, "in-memory contexts shared storage")
+    isolated.close()
+    verify(other.isClosed, "context close did not invalidate its page")
+    println("Session sharing and isolation passed")
+}
+
+private suspend fun testNavigation(page: Page, base: String) {
+    val timeout = Duration.seconds(5L)
+    try {
+        page.goto(base + "?stall", Duration.milliseconds(150L))
+        throw IllegalStateException(Some("pending navigation did not time out"))
+    } catch (failure: CefTimeoutException) {
+        verify(failure.message != None, "missing navigation timeout")
+    }
+    page.goto(base + "?redirect", timeout)
+    verify(page.url == base + "?final", "redirect after timeout did not commit")
+    coroutineScope<Unit> {
+        val stopped = async<Boolean> {
+            try {
+                page.goto(base + "?stall", timeout)
+                false
+            } catch (failure: CefException) {
+                failure.message == Some("net::ERR_ABORTED")
+            }
+        }
+        currentEventLoop().sleep(Duration.milliseconds(120L))
+        val _ = page.cdp("Page.stopLoading")
+        verify(stopped.await(), "cancelled navigation reported success")
+    }
+    try {
+        page.goto(base + "?no-content", timeout)
+        throw IllegalStateException(Some("HTTP 204 reported a committed document"))
+    } catch (failure: CefException) {
+        verify(failure.message == Some("net::ERR_ABORTED"), "unexpected HTTP 204 result")
+    }
+    verify(page.url == base + "?final", "uncommitted navigation changed the page")
+    println("Navigation timeout, redirect, cancellation and HTTP 204 passed")
+}
+
+private suspend fun testBrowserClose(runtime: CefRuntime, page: Page) {
+    val timeout = Duration.seconds(3L)
+    try {
+        val _ = page.cdp("Page.close", timeout = timeout)
+    } catch (failure: CefException) {
+        if (!page.isClosed) throw failure
+    }
+    val start = MonotonicTimeSource.markNow()
+    while (!page.isClosed && start.elapsedNow() < timeout) {
+        val _ = runtime.pump()
+        currentEventLoop().sleep(Duration.milliseconds(10L))
+    }
+    verify(page.isClosed, "CEF closed the browser without invalidating its page")
+    verifyClosedRead { page.url }
+    verifyClosedRead { page.title }
+    println("Browser-initiated close passed")
+}
+
+private fun verifyClosedRead(read: () -> String) {
+    try {
+        val _ = read()
+        throw IllegalStateException(Some("read metadata from a closed browser"))
+    } catch (failure: CefException) {
+        verify(failure.message != None, "missing close error")
+    }
+}
+
+private suspend fun testRecovery(page: Page) {
+    try {
+        val _ = page.evaluate("throw new Error('expected script failure')")
+        throw IllegalStateException(Some("JavaScript error was lost"))
+    } catch (failure: CefException) {
+        verify(failure.message != None, "missing JavaScript error")
+    }
+    try {
+        val _ = page.cdp("UnknownDomain.nonexistent")
+        throw IllegalStateException(Some("DevTools error was lost"))
+    } catch (failure: CefException) {
+        verify(failure.message != None, "missing DevTools error")
+    }
+    try {
+        page.waitForSelector("#missing", Duration.milliseconds(100L))
+        throw IllegalStateException(Some("missing selector did not time out"))
+    } catch (failure: CefTimeoutException) {
+        verify(failure.message != None, "missing timeout error")
+    }
+    verify(page.cdp("Page.getFrameTree").containsKey("frameTree"), "CDP did not recover")
+}
+
+private suspend fun testCancellation(page: Page) {
+    coroutineScope<Unit> {
+        val pending = launch suspend {
+            val _ = page.evaluate("document.body.dataset.waiting = '1'; new Promise(() => {})")
+            throw IllegalStateException(Some("unresolved promise completed"))
+        }
+        try {
+            // The second in-flight command observes the first command's side effect.
+            page.waitForSelector("body[data-waiting]")
+        } finally {
+            pending.cancel()
+            pending.join()
+        }
+    }
+    verify(page.evaluate("1 + 1").asLong() == 2L, "page did not recover after cancellation")
+}
+
+private suspend fun testClose(page: Page) {
+    coroutineScope<Unit> {
+        val pending = async<Boolean> {
+            try {
+                val _ = page.evaluate("document.body.dataset.closing = '1'; new Promise(() => {})")
+                false
+            } catch (failure: IllegalStateException) {
+                page.isClosed && failure.message != None
+            }
+        }
+        page.waitForSelector("body[data-closing]")
+        page.close()
+        page.close()
+        verify(pending.await(), "closing failed to unwind a pending operation")
+    }
+}

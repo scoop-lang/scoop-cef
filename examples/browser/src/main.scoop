@@ -1,0 +1,191 @@
+package scoop.examples.browser
+
+import scoop.asyncio.*
+import scoop.cef.*
+import scoop.platform.io.standardError
+import scoop.platform.io.writeLine
+import scoop.text.startsWith
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.ui.cef.*
+import scoop.window.*
+import scoop.window.asyncio.*
+
+private val usage = "Usage: cef-browser [--cpu] [URL | --self-test [--require-shared]]"
+
+fun main(args: Array<String>): Int {
+    var cpu = false
+    var test = false
+    var requireShared = false
+    var url = ""
+    for (index in 1L..<args.size) {
+        val arg = args[index]
+        when (arg) {
+            "--cpu" -> cpu = true
+            "--self-test" -> test = true
+            "--require-shared" -> requireShared = true
+
+            "--help", "-h" -> {
+                println(usage)
+                return 0
+            }
+
+            else -> {
+                if (url != "" || arg.startsWith("-")) {
+                    standardError.writeLine(usage)
+                    return 2
+                }
+                url = arg
+            }
+        }
+    }
+    if ((test && url != "") || (requireShared && (cpu || !test))) {
+        standardError.writeLine(usage)
+        return 2
+    }
+    try {
+        val options = Options(url, cpu, test, requireShared)
+        CefRuntime
+            .start(ui = true)
+            .use { runtime ->
+                val application = Application(
+                    applicationOptions { lastWindowPolicy = LastWindowPolicy.Exit }
+                )
+                val browser = Browser(runtime, options)
+                UiHost { host, active, event -> browser.event(host, active, event) }
+                    .use { host -> application.runWithAsyncio(host) }
+                browser.checkResult()
+            }
+        if (test) println("Scoop UI CEF self-test passed")
+        return 0
+    } catch (error: Exception) {
+        standardError.writeLine(error.message ?: "CEF browser failed")
+        return 1
+    }
+}
+
+private struct Options(
+    val url: String,
+    val cpu: Boolean,
+    val test: Boolean,
+    val requireShared: Boolean
+)
+
+private class Browser(private val runtime: CefRuntime, private val options: Options) {
+    private val page = runtime.newContext().newPage(900, 600, accelerated = !options.cpu)
+    private var started = false
+    private var tested = false
+    private var failure: Throwable? = None
+    private val frames = Presentations(options.requireShared)
+
+    fun event(host: UiHost, active: ActiveApplication, event: ApplicationEvent) {
+        when (event) {
+            case Resumed -> {
+                if (started) return
+                started = true
+                val window = active
+                    .createWindow(
+                        windowAttributes {
+                            title = "Scoop Browser"
+                            size = LogicalSize(900.0, 600.0)
+                        }
+                    )
+                val view = mount(host, window, page, frames)
+                window.requestFocus()
+                val loop = currentEventLoop()
+                val app = this
+                currentApplicationScope()
+                    .launch {
+                        while (!app.runtime.isClosed) {
+                            val delay = app.runtime.pump()
+                            loop.sleep(Duration.milliseconds(if (delay < 1) 1L else delay.toLong()))
+                        }
+                    }
+                currentApplicationScope()
+                    .launch {
+                        try {
+                            if (app.options.url == "")
+                                app.page.setContent(startPage)
+                            else
+                                app.page.goto(app.options.url)
+                            if (app.options.test) {
+                                checkBrowser(
+                                    host,
+                                    active,
+                                    view,
+                                    app.page,
+                                    app.frames,
+                                    app.options.cpu
+                                )
+                                app.tested = true
+                                active.requestExit()
+                            }
+                        } catch (err: Exception) {
+                            if (window.state == WindowState.Open) {
+                                app.failure = Some(err)
+                                active.requestExit()
+                            }
+                        }
+                    }
+            }
+
+            case Window(_, WindowEvent.CloseRequested) -> active.requestExit()
+            case ExitRequested(_) -> active.requestExit()
+            else -> Unit
+        }
+    }
+
+    fun checkResult() {
+        when (failure) {
+            case Some(val cause) -> throw cause
+            case None -> Unit
+        }
+        if (options.test) {
+            frames.checkSource()
+            if (!tested)
+                throw IllegalStateException(Some("Browser closed before self-test completed"))
+        }
+    }
+}
+
+internal fun sourceName(source: BrowserFrameSource): String = when (source) {
+    case Pixels -> "Pixels"
+    case MetalCopy -> "MetalCopy"
+    case SharedMetal -> "SharedMetal"
+}
+
+internal class Presentations(private val requireShared: Boolean) {
+    var latest: BrowserPresentation? = None
+    private var fallback: BrowserFrameSource? = None
+
+    fun record(frame: BrowserPresentation) {
+        latest = Some(frame)
+        // Never lose a fallback between two asynchronous test observations.
+        if (!requireShared || fallback != None) return
+        if (frame.source != BrowserFrameSource.SharedMetal) {
+            fallback = Some(frame.source)
+            return
+        }
+        val popup = frame.popupSource ?: return
+        if (popup != BrowserFrameSource.SharedMetal) fallback = Some(popup)
+    }
+
+    fun checkSource() {
+        val value = fallback ?: return
+        throw IllegalStateException(Some("Expected SharedMetal, received " + sourceName(value)))
+    }
+}
+
+internal fun mount(host: UiHost, window: Window, page: Page, frames: Presentations): UiWindow = host
+    .attach(window, { scope -> Screen(scope, page, frames) }) ?:
+    throw IllegalStateException(Some("Cannot mount browser view"))
+
+private class Screen(
+    scope: ComponentScope,
+    private val page: Page,
+    private val frames: Presentations
+) : Component(scope) {
+    public override fun render(): View = browserView(page, autoFocus = true) { frame ->
+        frames.record(frame)
+    }
+}

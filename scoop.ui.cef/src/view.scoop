@@ -1,0 +1,258 @@
+package scoop.ui.cef
+
+import scoop.cef.Page
+import scoop.graphics.*
+import scoop.platform.time.MonotonicTimeSource
+import scoop.surface.*
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.window.*
+
+/**
+ * Embeds a page in one live window at a time. The caller owns the page and pumps
+ * its CefRuntime on the UI thread. Unmounting hides the page and drops its images.
+ * onFrame receives each new revision once the window accepts its drawing.
+ * Mounting requires a UI runtime and an open page without an existing view.
+ */
+public fun browserView(
+    page: Page,
+    autoFocus: Boolean = false,
+    onFrame: (BrowserPresentation) -> Unit = { _ -> Unit }
+): View = element(
+    BrowserProps(page, autoFocus, onFrame),
+    { props, scope -> BrowserElement(props, scope) }
+)
+
+private struct BrowserProps(
+    val page: Page,
+    val autoFocus: Boolean,
+    val onFrame: (BrowserPresentation) -> Unit
+)
+
+internal fun browserExtent(value: Double): Int = if (value < 1.0) 1 else (value + 0.5).toInt()
+
+private class BrowserElement(
+    private val props: Props<BrowserProps>,
+    scope: ComponentScope
+) : Element<Unit>(scope) {
+    private var page = props.value.page
+    private val window = scope.nativeWindow
+    private val area = scope
+        .createArea(focusable = true, textInput = true) { context, event -> route(context, event) }
+    private val focus = scope.focusTarget(area)
+    private val ime = BrowserIme(window, area)
+    private val pointer = BrowserPointer(window, area)
+    private val images = BrowserImages()
+    private var painted: BrowserPresentation? = None
+    private var accepted = -1L
+    private var revision = -1L
+    private var width = 0
+    private var height = 0
+    private var scale = 0.0f
+    private var origin: Point? = None
+    private var visible = true
+    private var attached = false
+    private val timer = scope.createDeadline { tick() }
+    private val activity = scope
+        .observeWindowActivity { value -> setVisible(value.visible && !value.occluded) }
+
+    public override fun onMount() {
+        area.scope.defaultAction = area.scope.handler
+        area.scope.onEventFinished = { event -> pointer.ended(page, event) }
+        area.scope.textCommandAvailability = Some(
+            TextCommandAvailability(
+                cut = true, copy = true, paste = true, selectAll = true, undo = true, redo = true
+            )
+        )
+        attach()
+        if (props.value.autoFocus) focus.handle.requestFocus()
+    }
+
+    private fun attach() {
+        @Unsafe {
+            val handle = page.nativeHandle()
+            val result = pageAttach(handle)
+            if (result < 0)
+                throw IllegalStateException(
+                    Some("browserView requires CefRuntime.start(ui = true)")
+                )
+            if (result == 0) throw IllegalStateException(Some("Page already has a browser view"))
+            attached = true
+            if (!visible) pageVisible(handle, 0)
+            if (area.isFocusActive) pageFocus(handle, 1)
+        }
+        if (visible) schedule()
+    }
+
+    private fun detach() {
+        timer.cancel()
+        if (!attached) return
+        attached = false
+        pointer.cancel(page)
+        ime.reset(page)
+        if (!page.isClosed) {
+            @Unsafe {
+                pageDetach(page.nativeHandle())
+            }
+        }
+        images.clear()
+        origin = None
+        width = 0
+        revision = -1L
+        accepted = -1L
+    }
+
+    public override fun update(): UiInvalidation {
+        if (page !== props.value.page) {
+            detach()
+            page = props.value.page
+            attach()
+            if (area.isFocusActive) {
+                val _ = area.restartTextInput()
+            }
+        }
+        return UiInvalidation.Layout
+    }
+
+    public override fun onUnmount() {
+        activity.close()
+        try {
+            detach()
+        } finally {
+            images.close()
+        }
+    }
+
+    private fun setVisible(value: Boolean) {
+        if (visible == value) return
+        visible = value
+        if (!attached || page.isClosed) return
+        @Unsafe {
+            pageVisible(page.nativeHandle(), if (visible) 1 else 0)
+        }
+        if (visible) {
+            schedule()
+            scope.requestFrame()
+        } else {
+            timer.cancel()
+            pointer.cancel(page)
+            images.clear()
+            revision = -1L
+        }
+    }
+
+    private fun schedule() {
+        timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(16L))
+    }
+
+    private fun tick() {
+        if (!scope.isMounted || !visible || !attached) return
+        if (page.isClosed) {
+            detach()
+            scope.requestFrame()
+            return
+        }
+        updateOrigin()
+        @Unsafe {
+            if (pageRevision(page.nativeHandle()) != revision) scope.requestFrame()
+        }
+        schedule()
+    }
+
+    // A window can move between frames. CEF expects the content origin in desktop DIPs.
+    private fun updateOrigin() {
+        val local = area.windowBounds ?: return
+        val outer = window.outerBounds ?: return
+        val metrics = window.metrics ?: return
+        val x = outer.origin.x + local.x
+        val y = outer.origin.y + outer.height - metrics.logicalSize.height + local.y
+        if (origin?.x == Some(x) && origin?.y == Some(y)) return
+        origin = Some(Point(x, y))
+        @Unsafe {
+            pageOrigin(page.nativeHandle(), x.toInt(), y.toInt())
+        }
+    }
+
+    private fun route(context: RoutedEventContext, event: InputEvent) {
+        if (!attached || page.isClosed) return
+        if (context.phase == RoutedPhase.Notification) {
+            when (event) {
+                case TextInput(val text) -> {
+                    ime.input(page, text)
+                    if (scope.isMounted) scope.requestFrame()
+                }
+
+                case FocusChanged(val active) -> {
+                    if (!active) pointer.cancel(page)
+                    @Unsafe {
+                        pageFocus(page.nativeHandle(), if (active) 1 else 0)
+                    }
+                }
+
+                case Pointer(val value) ->
+                    when (value) {
+                        case Cancelled(_, _) -> pointer.cancel(page)
+                        case Left(_) -> pointer.leave(page)
+
+                        case Entered(_) -> {
+                            val _ = pointer.route(page, value, context.localPosition)
+                        }
+
+                        else -> Unit
+                    }
+                else -> Unit
+            }
+        } else if (context.phase == RoutedPhase.Default) {
+            val handled = when (event) {
+                case Pointer(val value) -> pointer.route(page, value, context.localPosition)
+                case Keyboard(val key) -> page.keyboard(key)
+                case TextCommand(val command) -> page.edit(command)
+                else -> false
+            }
+            if (handled) context.consume()
+        }
+    }
+
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > {
+        val size = constraints
+            .constrain(Size(constraints.maxWidth ?: 800.0, constraints.maxHeight ?: 600.0))
+        return LayoutResult(LayoutMetrics(size), Unit)
+    }
+
+    public override fun scene(context: SceneContext, measured: Unit) {
+        if (!visible || !attached || page.isClosed) return
+        val size = context.size
+        if (size.width <= 0.0 || size.height <= 0.0) return
+        val bounds = Rect(0.0, 0.0, size.width, size.height)
+        val w = browserExtent(size.width)
+        val h = browserExtent(size.height)
+        val factor = (window.metrics?.scaleFactor ?: 1.0).toFloat()
+        if (width != w || height != h || scale != factor) {
+            page.resize(w, h, factor)
+            width = w
+            height = h
+            scale = factor
+        }
+        @Unsafe {
+            val handle = page.nativeHandle()
+            area.setCaret(pageCaret(handle).rect(), Some(ime.revision))
+            revision = pageRevision(handle)
+        }
+        context.place(area, bounds)
+        pointer.refreshCursor(page)
+        val owner = page
+        context.draw { paint -> painted = images.draw(owner, paint.canvas, bounds, revision) }
+        val info = painted ?: return
+        if (accepted == info.revision) return
+        context
+            .onFrameComplete { completion ->
+                if (page === owner && attached && completion.submission == FrameSubmission.Accepted
+                ) {
+                    accepted = info.revision
+                    props.value.onFrame(info)
+                }
+            }
+    }
+}

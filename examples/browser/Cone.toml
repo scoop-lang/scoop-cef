@@ -1,0 +1,25 @@
+schema = 1
+
+[cone]
+group = "scoop.examples"
+name = "cef-browser"
+version = "0.1.0"
+kind = "executable"
+supported-targets = ["aarch64-apple-darwin"]
+
+[[sources]]
+path = "src"
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.2"
+"scoop:scoop.asyncio" = "0.1.10"
+"scoop:scoop.cef" = { version = "0.1.0", path = "../../scoop.cef" }
+"scoop:scoop.ui.cef" = { version = "0.1.0", path = "../../scoop.ui.cef" }
+"scoop:scoop.graphics" = "0.1.12"
+"scoop:scoop.json" = "0.1.4"
+"scoop:scoop.platform" = "0.1.9"
+"scoop:scoop.surface" = "0.1.11"
+"scoop:scoop.ui" = "0.1.9"
+"scoop:scoop.window" = "0.1.10"
+"scoop:scoop.window.asyncio" = "0.1.3"

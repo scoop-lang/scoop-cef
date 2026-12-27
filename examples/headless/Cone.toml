@@ -1,0 +1,19 @@
+schema = 1
+
+[cone]
+group = "scoop"
+name = "cef-headless"
+version = "0.1.0"
+kind = "executable"
+supported-targets = ["aarch64-apple-darwin"]
+
+[[sources]]
+path = "src"
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.2"
+"scoop:scoop.cef" = { path = "../../scoop.cef", version = "0.1.0" }
+"scoop:scoop.asyncio" = "0.1.10"
+"scoop:scoop.platform" = "0.1.9"
+"scoop:scoop.json" = "0.1.4"

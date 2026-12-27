@@ -1,0 +1,74 @@
+package scoop.cef
+
+// The bridge owns all CEF objects. Borrowed strings must be copied before
+// another call to the bridge and C-string arguments never survive a call.
+@Extern(name = "sc_initialize", lib = "scoop_cef")
+internal fun initializeCef(root: Ptr<Int8>, ui: Int): Int
+
+@Extern(name = "sc_error", lib = "scoop_cef")
+private fun lastError(): Ptr<Int8>
+
+@Extern(name = "sc_pump", lib = "scoop_cef")
+internal fun pumpCef(): Int
+
+@Extern(name = "sc_shutdown", lib = "scoop_cef")
+internal fun shutdownCef(): Int
+
+@Extern(name = "sc_context_create", lib = "scoop_cef")
+internal fun createContext(name: Ptr<Int8>): Ptr<Unit>?
+
+@Extern(name = "sc_context_release", lib = "scoop_cef")
+internal fun releaseContext(handle: Ptr<Unit>)
+
+@Extern(name = "sc_page_create", lib = "scoop_cef")
+internal fun createPage(
+    context: Ptr<Unit>,
+    width: Int,
+    height: Int,
+    scale: Float,
+    accelerated: Int
+): Ptr<Unit>?
+
+@Extern(name = "sc_page_ready", lib = "scoop_cef")
+internal fun pageReady(page: Ptr<Unit>): Int
+
+@Extern(name = "sc_page_close", lib = "scoop_cef")
+internal fun closePage(page: Ptr<Unit>)
+
+@Extern(name = "sc_page_resize", lib = "scoop_cef")
+internal fun resizePage(page: Ptr<Unit>, width: Int, height: Int, scale: Float): Int
+
+@Extern(name = "sc_page_loaded", lib = "scoop_cef")
+internal fun pageLoaded(page: Ptr<Unit>): Int
+
+@Extern(name = "sc_page_url", lib = "scoop_cef")
+internal fun pageUrl(page: Ptr<Unit>): Ptr<Int8>?
+
+@Extern(name = "sc_page_title", lib = "scoop_cef")
+internal fun pageTitle(page: Ptr<Unit>): Ptr<Int8>?
+
+@Extern(name = "sc_page_call", lib = "scoop_cef")
+internal fun callMethod(page: Ptr<Unit>, method: Ptr<Int8>, params: Ptr<Int8>): Int
+
+@Extern(name = "sc_page_result", lib = "scoop_cef")
+internal fun callResult(page: Ptr<Unit>, id: Int): Int
+
+@Extern(name = "sc_page_json", lib = "scoop_cef")
+internal fun callJson(page: Ptr<Unit>, id: Int): Ptr<Int8>?
+
+@Extern(name = "sc_page_forget", lib = "scoop_cef")
+internal fun forgetCall(page: Ptr<Unit>, id: Int)
+
+/** CEF, DevTools or JavaScript rejected the requested operation. */
+public class CefException internal constructor(message: String) : Exception(Some(message))
+
+internal fun bridgeFailure(): CefException {
+    @Unsafe {
+        return CefException(String.fromCString(lastError()))
+    }
+}
+
+internal fun completed(status: Int): Boolean {
+    if (status < 0) throw bridgeFailure()
+    return status == 1
+}

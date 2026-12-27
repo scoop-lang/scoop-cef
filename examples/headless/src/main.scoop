@@ -1,0 +1,79 @@
+package scoop.cef.examples
+
+import scoop.asyncio.eventLoop
+import scoop.cef.*
+import scoop.json.Json
+import scoop.platform.fs.Path
+import scoop.platform.fs.writeAllBytes
+import scoop.platform.io.standardError
+import scoop.platform.io.writeLine
+import scoop.text.isBlank
+import scoop.text.startsWith
+
+private val usage = """
+Usage:
+  cef-headless URL [JAVASCRIPT [OUTPUT.png]]
+  cef-headless --self-test [OUTPUT.png]
+  cef-headless --self-test-url URL [OUTPUT.png]
+
+The default expression is document.title. The result is printed as JSON.
+Pass an absolute URL. For --self-test-url, serve a blank page over local HTTP.
+Exit codes: 0 success, 1 operation failed, 2 invalid arguments.
+"""
+
+private fun validArguments(args: Array<String>): Boolean {
+    if (args.size < 2L || args.size > 4L) return false
+    val command = args[1L]
+    return when (command) {
+        case "--self-test" -> args.size == 2L || (args.size == 3L && !args[2L].isBlank())
+        case "--self-test-url" ->
+            args.size >=
+                3L &&
+                !args[2L].isBlank() &&
+                !args[2L].startsWith("-") &&
+                (args.size < 4L || !args[3L].isBlank())
+        else ->
+            !command.isBlank() &&
+                !command.startsWith("-") &&
+                (args.size < 4L || !args[3L].isBlank())
+    }
+}
+
+fun main(args: Array<String>): Int {
+    if (args.size == 2L && (args[1L] == "--help" || args[1L] == "-h")) {
+        println(usage)
+        return 0
+    }
+    if (!validArguments(args)) {
+        standardError.writeLine(usage)
+        return 2
+    }
+    try {
+        CefRuntime.start().use { runtime -> eventLoop().run { runCommand(runtime, args) } }
+        if (args[1L].startsWith("--self-test")) println("Headless CEF self-test passed")
+        return 0
+    } catch (failure: Exception) {
+        standardError.writeLine(failure.message ?: "CEF command failed")
+        return 1
+    }
+}
+
+private suspend fun runCommand(runtime: CefRuntime, args: Array<String>) {
+    val context = runtime.newContext()
+    val page = context.newPage()
+    val command = args[1L]
+    if (command == "--self-test" || command == "--self-test-url") {
+        val local = command == "--self-test-url"
+        val output = if (local) 3L else 2L
+        selfTest(
+            runtime, context, page, if (local) Some(args[2L]) else None,
+            if (args.size > output) Some(args[output]) else None
+        )
+    } else {
+        page.goto(command)
+        val expression = if (args.size > 2L) args[2L] else "document.title"
+        val result = page.evaluate(expression)
+        if (args.size > 3L) Path.fromString(args[3L]).writeAllBytes(page.screenshot())
+        println(Json.stringify(result))
+    }
+}

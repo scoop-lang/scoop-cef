@@ -1,0 +1,260 @@
+package scoop.examples.browser
+
+import scoop.asyncio.currentEventLoop
+import scoop.cef.Page
+import scoop.json.*
+import scoop.platform.time.MonotonicTimeSource
+import scoop.time.Duration
+import scoop.ui.UiHost
+import scoop.ui.UiWindow
+import scoop.ui.cef.*
+import scoop.window.*
+
+// Dispatch at the same boundary as native window events. Use DevTools only to
+// find DOM coordinates, observe the input that Chromium received and await it.
+private class WindowInput(
+    private val host: UiHost,
+    private val active: ActiveApplication,
+    private val window: Window,
+    private val page: Page
+) {
+    private val sides = ModifierSides(None, None)
+    private val modifiers = Modifiers(
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        sides,
+        sides,
+        sides,
+        sides
+    )
+
+    private fun send(event: WindowEvent) {
+        host.onEvent(active, ApplicationEvent.Window(window.id, event))
+    }
+
+    private suspend fun point(id: String): PointerState {
+        val pos = page
+            .evaluate(
+                "(() => { const r = document.getElementById('" +
+                    id +
+                    "').getBoundingClientRect(); return [r.x + r.width/2, r.y + r.height/2] })()"
+            )
+        val logical = LogicalPosition(pos[0L].asDouble(), pos[1L].asDouble())
+        val metrics = window.metrics!!
+        return PointerState(
+            logical, metrics.toPhysical(logical), metrics.scaleFactor, modifiers,
+            InputTime.Observed(MonotonicTimeSource.now())
+        )
+    }
+
+    suspend fun click(id: String) {
+        val pointer = point(id)
+        send(WindowEvent.Pointer(PointerEvent.Moved(pointer)))
+        send(
+            WindowEvent
+                .Pointer(PointerEvent.Button(pointer, MouseButton.Left, ElementState.Pressed, 1))
+        )
+        send(
+            WindowEvent
+                .Pointer(PointerEvent.Button(pointer, MouseButton.Left, ElementState.Released, 1))
+        )
+    }
+
+    suspend fun wheel() {
+        send(
+            WindowEvent
+                .Pointer(
+                    PointerEvent
+                        .Wheel(
+                            point("sky"), ScrollDelta.PixelDelta(0.0, -48.0),
+                            ScrollPhase.None, ScrollPhase.None
+                        )
+                )
+        )
+    }
+
+    fun key(
+        state: ElementState,
+        code: KeyCode = KeyCode.KeyA,
+        logical: LogicalKey = LogicalKey.Character("a")
+    ) {
+        send(
+            WindowEvent
+                .Keyboard(
+                    KeyEvent(
+                        PhysicalKey.Code(code), logical,
+                        KeyLocation.Standard, state, false, modifiers, false, InputTime
+                            .Observed(MonotonicTimeSource.now())
+                    )
+                )
+        )
+    }
+
+    fun text(op: TextInputOperation) {
+        send(WindowEvent.TextInput(TextInputEvent.Edit(TextInputBatch(None, [op]))))
+    }
+
+    suspend fun expect(expression: String) {
+        val deadline = MonotonicTimeSource.now() + Duration.seconds(5L)
+        while (!page.evaluate(expression).asBoolean()) {
+            if (MonotonicTimeSource.now() >= deadline)
+                throw IllegalStateException(Some("Timed out waiting for " + expression))
+            currentEventLoop().sleep(Duration.milliseconds(12L))
+        }
+    }
+}
+
+private suspend fun awaitFrame(
+    frames: Presentations,
+    after: Long,
+    cpu: Boolean,
+    description: String,
+    matches: (BrowserPresentation) -> Boolean = { _ -> true }
+): BrowserPresentation {
+    val deadline = MonotonicTimeSource.now() + Duration.seconds(8L)
+    while (MonotonicTimeSource.now() < deadline) {
+        frames.checkSource()
+        when (frames.latest) {
+            case Some(val frame) ->
+                if (frame.revision >
+                    after &&
+                    (frame.source == BrowserFrameSource.Pixels) ==
+                    cpu &&
+                    matches(frame)
+                )
+                    return frame
+            case None -> Unit
+        }
+        currentEventLoop().sleep(Duration.milliseconds(12L))
+    }
+    throw IllegalStateException(
+        Some(
+            "Timed out waiting for an accepted " +
+                (if (cpu) "CPU" else "Metal") +
+                " frame for " +
+                description
+        )
+    )
+}
+
+// Keep producing work well beyond the size of Viz's shared frame pool.
+// A leaked or unrecycled frame would eventually stall the next presentation.
+private suspend fun animate(
+    page: Page,
+    frames: Presentations,
+    initial: BrowserPresentation
+): BrowserPresentation {
+    val _ = page
+        .evaluate(
+            """
+        (() => {
+            const sky = document.getElementById('sky');
+            let hue = 0;
+            function repaint() {
+                hue = (hue + 3) % 360;
+                sky.setAttribute('fill', 'hsl(' + hue + ', 60%, 70%)');
+                window.repaintId = requestAnimationFrame(repaint);
+            }
+            repaint();
+        })()
+    """
+        )
+    var frame = initial
+    try {
+        for (step in 1..64)
+            frame = awaitFrame(frames, frame.revision, false, f"animation frame ${step}")
+    } finally {
+        val _ = page.evaluate("cancelAnimationFrame(window.repaintId)")
+    }
+    println("64 animated Metal presentations passed")
+    return frame
+}
+
+internal suspend fun checkBrowser(
+    host: UiHost,
+    active: ActiveApplication,
+    view: UiWindow,
+    page: Page,
+    frames: Presentations,
+    cpu: Boolean
+) {
+    val window = view.nativeWindow
+    page.waitForSelector("#note")
+    val _ = page
+        .evaluate(
+            """
+        window.events = {};
+        for (const name of ['click','keydown','keyup','wheel','compositionstart','input'])
+            addEventListener(name, event => { events[name] = event.isTrusted; });
+        true
+    """
+        )
+    val input = WindowInput(host, active, window, page)
+    // Launch Services can deliver focus after the page finishes loading.
+    val activateBy = MonotonicTimeSource.now() + Duration.seconds(8L)
+    if (!window.isFocused) window.requestFocus()
+    while (!window.isFocused || window.isOccluded) {
+        if (MonotonicTimeSource.now() >= activateBy)
+            throw IllegalStateException(Some("The test needs a visible, focused browser window"))
+        currentEventLoop().sleep(Duration.milliseconds(20L))
+    }
+    val initial = awaitFrame(frames, -1L, cpu, "first paint")
+    input.click("note")
+    input.expect("document.activeElement.id === 'note' && events.click === true")
+    input.key(ElementState.Pressed)
+    input.key(ElementState.Released)
+    input.expect("events.keydown === true && events.keyup === true")
+    input.text(TextInputOperation.Preedit("zhong", None, TextReplacement.CurrentSelection))
+    input.expect("events.compositionstart === true")
+    input.text(TextInputOperation.Commit("中文", TextReplacement.CurrentSelection))
+    input.expect("events.input === true && document.getElementById('note').value === '中文'")
+    input.click("apply")
+    input.expect("document.getElementById('caption').textContent === '中文'")
+    input.wheel()
+    input.expect("events.wheel === true")
+    val current = awaitFrame(frames, initial.revision, cpu, "input")
+    input.click("tone")
+    val popup = awaitFrame(frames, current.revision, cpu, "opening select") { value ->
+        value.popup != None
+    }
+    input.key(ElementState.Pressed, KeyCode.Escape, LogicalKey.Named(NamedKey.Escape))
+    input.key(ElementState.Released, KeyCode.Escape, LogicalKey.Named(NamedKey.Escape))
+    val closed = awaitFrame(frames, popup.revision, cpu, "closing select") { value ->
+        value.popup == None
+    }
+    val requested = LogicalSize(788.0, 558.0)
+    if (window.requestSize(requested) == RequestStatus.Unsupported)
+        throw IllegalStateException(Some("Window resize is unsupported"))
+    input.expect("innerWidth === 788 && innerHeight === 558")
+    val size = window.metrics!!.physicalSize
+    val resized = awaitFrame(frames, closed.revision, cpu, "resize") { value ->
+        value.pixelWidth == size.width && value.pixelHeight == size.height
+    }
+
+    // Retire the UI tree, including its Skia device, but leave the native window
+    // and the CEF browser alive. The detached page still accepts automation.
+    view.close()
+    val deadline = MonotonicTimeSource.now() + Duration.seconds(5L)
+    while (!view.isClosed) {
+        if (MonotonicTimeSource.now() >= deadline)
+            throw IllegalStateException(Some("Timed out unmounting the browser view"))
+        currentEventLoop().sleep(Duration.milliseconds(12L))
+    }
+    input.expect("document.getElementById('caption').textContent === '中文'")
+    val _ = page.evaluate("document.getElementById('note').value = '再见'")
+    frames.latest = None
+    val _ = mount(host, window, page, frames)
+    val remounted = awaitFrame(frames, resized.revision, cpu, "remount")
+    input.click("apply")
+    input.expect("document.getElementById('caption').textContent === '再见'")
+    val frame = if (cpu) remounted else animate(page, frames, remounted)
+    frames.checkSource()
+    val source = sourceName(frame.source)
+    println(
+        f"Browser ${source} ${frame.pixelWidth}x${frame.pixelHeight} revision ${frame.revision}"
+    )
+}

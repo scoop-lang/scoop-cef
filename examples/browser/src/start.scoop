@@ -1,0 +1,71 @@
+package scoop.examples.browser
+
+// Self-contained so the example and the window test also work offline.
+internal val startPage = """
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Scoop Post</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #e5e9e4; color: #173d37; font: 15px -apple-system, sans-serif }
+main { width: min(780px, 90%); margin: 7vh auto }
+header, footer { display: flex; justify-content: space-between; align-items: center; gap: 16px }
+header { margin-bottom: 22px }
+strong { font: bold 26px Georgia; letter-spacing: -1px }
+small { font: 12px ui-monospace, monospace; letter-spacing: .1em }
+article { background: #fffcf4; box-shadow: 0 12px 36px #173d3719; padding: 14px }
+figure { margin: 0; position: relative; overflow: hidden }
+svg { display: block; width: 100% }
+h1 { position: absolute; bottom: 8%; left: 5%; margin: 0; font-size: clamp(24px,5vw,48px);
+     font-weight: 600; color: #fff9e8; letter-spacing: .04em; text-shadow: 0 2px 12px #1226 }
+form { display: flex; align-items: flex-end; gap: 14px; padding: 18px 6px 8px; flex-wrap: wrap }
+label { display: grid; gap: 8px; font-size: 13px; font-weight: 600 }
+label:first-child { flex: 1 }
+input, select, button { height: 42px; font: inherit; background: white; border: 1px solid #bdc9bf;
+                        padding: 0 12px; color: inherit; border-radius: 5px }
+input { min-width: 120px; font-size: 15px }
+select { min-width: 128px }
+button { background: #164f43; color: white; border: 0; cursor: pointer; padding: 0 24px }
+button:hover { background: #297561 }
+footer { margin-top: 20px; font-size: 13px }
+</style>
+<main>
+<header><strong>Scoop Post</strong><small>01 / ALPINE LAKE</small></header>
+<article>
+<figure>
+<svg viewBox="0 0 760 312" role="img" aria-label="日落时的雪山与湖泊">
+  <rect width="760" height="312" fill="#f4cba0" id="sky"/>
+  <circle cx="540" cy="85" r="51" fill="#fff4cb"/>
+  <path fill="#cc7558" d="M0 117L140 28 257 104 347 65 518 166 667 83 760 120V211H0Z"/>
+  <path fill="#fff1d4" d="M72 71L140 28 215 77 159 59 142 73 121 59Z"/>
+  <path fill="#44766a" d="M0 87L274 164 425 115 555 171 760 71V224H0Z"/>
+  <path fill="#78afa0" d="M0 192H760V312H0Z"/>
+  <path fill="#f7dd9b" d="M475 200h130l-83 7h-45l48-4zm35 15h97l-51 6h-66zm20 16h90l-40 6h-90z"/>
+  <path fill="#143d38" d="M0 145L254 212 312 237 478 253 540 312H0ZM760 150L578 196 760 205Z"/>
+  <path fill="#17342f" d="M0 242L409 260 648 312H0ZM760 215L597 260 550 312H760Z"/>
+  <defs><g fill="#143d38" id="pine"><path d="M0 0L-13 43H-8L-21 71H-5V84H5V71H21L8 43H13Z"/></g></defs>
+  <use href="#pine" x="46" y="84"/><use href="#pine" x="97" y="95"/>
+  <use href="#pine" x="695" y="77"/><use href="#pine" x="731" y="98"/>
+</svg>
+<h1 id="caption">山河来信</h1>
+</figure>
+<form>
+<label>明信片寄语<input id="note" maxlength="12" placeholder="写下想说的话" autocomplete="off"></label>
+<label>天空<select id="tone"><option value="#f4cba0">落日杏</option><option value="#abcacc">湖水蓝</option><option value="#c2b7ca">暮色紫</option></select></label>
+<button id="apply">更新明信片</button>
+</form>
+</article>
+<footer><span id="status">输入寄语、选择天空颜色，试试与页面互动。</span><small>CEF × SCOOP UI</small></footer>
+</main>
+<script>
+const get = id => document.getElementById(id);
+get('tone').onchange = e => get('sky').setAttribute('fill', e.target.value);
+document.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    get('caption').textContent = get('note').value.trim() || '山河来信';
+    get('status').textContent = '明信片已更新';
+};
+</script>
+</html>
+"""

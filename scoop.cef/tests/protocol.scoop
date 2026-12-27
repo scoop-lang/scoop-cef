@@ -1,0 +1,46 @@
+package scoop.cef
+
+import scoop.json.*
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class ProtocolTest {
+    @Test
+    fun `selectors are quoted as a single JavaScript string`() {
+        val selector = "[data-label=\"雪's \\\"\"]\n); throw Error('unexpected')"
+        assertEquals(selector, Json.parse(selectorLiteral(selector)).asString())
+    }
+
+    @Test
+    fun `evaluation preserves JSON values and distinguishes missing data`() {
+        val result = Json.parse("""{"result":{"type":"object","value":{"text":"雪","n":42}}}""")
+        assertEquals("雪", evaluationValue(result)["text"]!!.asString())
+        assertEquals(42L, evaluationValue(result)["n"]!!.asLong())
+        val empty = Json.parse("""{"result":{"type":"undefined"}}""")
+        assertEquals(JsonValueKind.Null, evaluationValue(empty).kind)
+        val jsonNull = Json.parse("""{"result":{"type":"object","subtype":"null","value":null}}""")
+        assertEquals(JsonValueKind.Null, evaluationValue(jsonNull).kind)
+        assertFailsWith<CefException> { evaluationValue(jsonObject()) }
+        assertFailsWith<CefException> {
+            evaluationValue(
+                Json.parse("""{"result":{"type":"number","unserializableValue":"NaN"}}""")
+            )
+        }
+    }
+
+    @Test
+    fun `JavaScript exceptions keep the remote description`() {
+        val error = Json
+            .parse(
+                """{"exceptionDetails":{"exception":{"description":"ReferenceError: missing"}}}"""
+            )
+        val cause = assertFailsWith<CefException> { evaluationValue(error) }
+        assertEquals(Some("ReferenceError: missing"), cause.message)
+    }
+
+    @Test
+    fun `expired deadlines stop before starting a browser operation`() {
+        assertFailsWith<CefTimeoutException> { Deadline("test", Duration.ZERO).remaining() }
+    }
+}

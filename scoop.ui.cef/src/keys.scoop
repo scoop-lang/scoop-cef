@@ -1,0 +1,201 @@
+package scoop.ui.cef
+
+import scoop.cef.Page
+import scoop.input.platform.darwinScanCode
+import scoop.window.*
+
+internal fun Modifiers.browserFlags(): Int = (if (shift) 1 else 0) or
+    (if (control) 2 else 0) or
+    (if (alt) 4 else 0) or
+    (if (superKey) 8 else 0)
+
+internal fun editCode(command: TextEditCommand): Int = when (command) {
+    case SelectAll -> 0
+    case Copy -> 1
+    case Cut -> 2
+    case Paste -> 3
+    case Undo -> 4
+    case Redo -> 5
+    else -> -1
+}
+
+internal fun Page.edit(command: TextEditCommand): Boolean {
+    val code = editCode(command)
+    if (code < 0) return false
+    @Unsafe {
+        pageEdit(nativeHandle(), code)
+    }
+    return true
+}
+
+// Without a native application menu, AppKit delivers these as key events.
+private fun shortcut(event: KeyEvent): TextEditCommand? {
+    val mods = event.modifiers
+    if (!mods.superKey || mods.alt || mods.control) return None
+    return when (event.logicalKey) {
+        case Character(val text) ->
+            when (text) {
+                "a", "A" -> Some(TextEditCommand.SelectAll)
+                "c", "C" -> Some(TextEditCommand.Copy)
+                "x", "X" -> Some(TextEditCommand.Cut)
+                "v", "V" -> Some(TextEditCommand.Paste)
+                "z", "Z" -> Some(if (mods.shift) TextEditCommand.Redo else TextEditCommand.Undo)
+                else -> None
+            }
+        else -> None
+    }
+}
+
+internal fun Page.keyboard(event: KeyEvent): Boolean {
+    val down = event.state == ElementState.Pressed
+    when (shortcut(event)) {
+        case Some(val command) -> return !down || edit(command)
+        case None -> Unit
+    }
+    val native = when (event.physicalKey) {
+        case Code(val key) -> darwinScanCode(key)?.toInt() ?: return false
+        case Unidentified(NativeKeyCode.Darwin(val value)) -> value.toInt()
+        else -> return false
+    }
+    val vk = when (event.physicalKey) {
+        case Code(val key) -> virtualKey(key)
+        else -> 0
+    }
+    val character = when (event.logicalKey) {
+        case Character(val text) ->
+            if (text.charLength == 1L && text.getCharAt(0L).code <= 65535)
+                text.getCharAt(0L).code
+            else
+                0
+        case Named(NamedKey.Enter) -> 13
+        case Named(NamedKey.Tab) -> 9
+        case Named(NamedKey.Space) -> 32
+        case Named(NamedKey.Backspace) -> 8
+        else -> 0
+    }
+    @Unsafe {
+        val flags = event.modifiers.browserFlags()
+        pageKey(nativeHandle(), if (down) 0 else 1, vk, native, character, flags)
+        // AppKit uses a command selector for Return, unlike printable text,
+        // which arrives on the separate TextInputEvent channel.
+        if (down && vk == 13 && !event.modifiers.superKey)
+            pageKey(nativeHandle(), 2, vk, native, 13, flags)
+    }
+    return true
+}
+
+// CEF's windows_key_code is a VK value even when native_key_code is a macOS scan code.
+internal fun virtualKey(key: KeyCode): Int = when (key) {
+    case KeyA -> 'A'.code
+    case KeyB -> 'B'.code
+    case KeyC -> 'C'.code
+    case KeyD -> 'D'.code
+    case KeyE -> 'E'.code
+    case KeyF -> 'F'.code
+    case KeyG -> 'G'.code
+    case KeyH -> 'H'.code
+    case KeyI -> 'I'.code
+    case KeyJ -> 'J'.code
+    case KeyK -> 'K'.code
+    case KeyL -> 'L'.code
+    case KeyM -> 'M'.code
+    case KeyN -> 'N'.code
+    case KeyO -> 'O'.code
+    case KeyP -> 'P'.code
+    case KeyQ -> 'Q'.code
+    case KeyR -> 'R'.code
+    case KeyS -> 'S'.code
+    case KeyT -> 'T'.code
+    case KeyU -> 'U'.code
+    case KeyV -> 'V'.code
+    case KeyW -> 'W'.code
+    case KeyX -> 'X'.code
+    case KeyY -> 'Y'.code
+    case KeyZ -> 'Z'.code
+    case Digit0 -> '0'.code
+    case Digit1 -> '1'.code
+    case Digit2 -> '2'.code
+    case Digit3 -> '3'.code
+    case Digit4 -> '4'.code
+    case Digit5 -> '5'.code
+    case Digit6 -> '6'.code
+    case Digit7 -> '7'.code
+    case Digit8 -> '8'.code
+    case Digit9 -> '9'.code
+    case Numpad0 -> 96
+    case Numpad1 -> 97
+    case Numpad2 -> 98
+    case Numpad3 -> 99
+    case Numpad4 -> 100
+    case Numpad5 -> 101
+    case Numpad6 -> 102
+    case Numpad7 -> 103
+    case Numpad8 -> 104
+    case Numpad9 -> 105
+    case F1 -> 112
+    case F2 -> 113
+    case F3 -> 114
+    case F4 -> 115
+    case F5 -> 116
+    case F6 -> 117
+    case F7 -> 118
+    case F8 -> 119
+    case F9 -> 120
+    case F10 -> 121
+    case F11 -> 122
+    case F12 -> 123
+    case F13 -> 124
+    case F14 -> 125
+    case F15 -> 126
+    case F16 -> 127
+    case F17 -> 128
+    case F18 -> 129
+    case F19 -> 130
+    case F20 -> 131
+    case Enter -> 13
+    case NumpadEnter -> 13
+    case Tab -> 9
+    case Space -> 32
+    case Escape -> 27
+    case Backspace -> 8
+    case Delete -> 46
+    case Insert -> 45
+    case Home -> 36
+    case End -> 35
+    case PageUp -> 33
+    case PageDown -> 34
+    case ArrowLeft -> 37
+    case ArrowUp -> 38
+    case ArrowRight -> 39
+    case ArrowDown -> 40
+    case ShiftLeft -> 16
+    case ShiftRight -> 16
+    case ControlLeft -> 17
+    case ControlRight -> 17
+    case AltLeft -> 18
+    case AltRight -> 18
+    case SuperLeft -> 91
+    case SuperRight -> 92
+    case CapsLock -> 20
+    case Backquote -> 192
+    case Backslash -> 220
+    case BracketLeft -> 219
+    case BracketRight -> 221
+    case Comma -> 188
+    case Equal -> 187
+    case Minus -> 189
+    case Period -> 190
+    case Quote -> 222
+    case Semicolon -> 186
+    case Slash -> 191
+    case NumpadMultiply -> 106
+    case NumpadAdd -> 107
+    case NumpadSubtract -> 109
+    case NumpadDecimal -> 110
+    case NumpadDivide -> 111
+    case NumpadClear -> 12
+    case IntlBackslash -> 226
+    case ContextMenu -> 93
+    case Help -> 47
+    else -> 0
+}

@@ -1,0 +1,97 @@
+package scoop.ui.cef
+
+import scoop.graphics.Rect
+import scoop.graphics.native.NativeGpuImageOwner
+
+@CLayout
+internal struct BrowserRect(val x: Int, val y: Int, val width: Int, val height: Int) {
+    fun rect(): Rect? = if (width <= 0 || height <= 0)
+        None
+    else
+        Some(Rect(x.toDouble(), y.toDouble(), width.toDouble(), height.toDouble()))
+}
+
+// A non-empty frame owns one native reference, independent of Skia's later retain.
+@CLayout
+internal struct BrowserFrame(
+    val width: Int,
+    val height: Int,
+    val texture: Ptr<Unit>?,
+    val format: ULong,
+    val pixels: Ptr<Byte>?,
+    val owner: NativeGpuImageOwner
+)
+
+@Extern(name = "sc_page_visible", lib = "scoop_cef")
+internal fun pageVisible(page: Ptr<Unit>, visible: Int)
+
+@Extern(name = "sc_page_focus", lib = "scoop_cef")
+internal fun pageFocus(page: Ptr<Unit>, focused: Int)
+
+@Extern(name = "sc_page_origin", lib = "scoop_cef")
+internal fun pageOrigin(page: Ptr<Unit>, x: Int, y: Int)
+
+@Extern(name = "sc_page_revision", lib = "scoop_cef")
+internal fun pageRevision(page: Ptr<Unit>): Long
+
+@Extern(name = "sc_page_popup", lib = "scoop_cef")
+internal fun pagePopup(page: Ptr<Unit>): BrowserRect
+
+@Extern(name = "sc_page_frame", lib = "scoop_cef")
+internal fun pageFrame(page: Ptr<Unit>, popup: Int, metal: Ptr<Unit>?): BrowserFrame
+
+@Extern(name = "sc_frame_release", lib = "scoop_cef")
+internal fun releaseFrame(payload: Ptr<Unit>)
+
+@Extern(name = "sc_frame_visible", lib = "scoop_cef")
+internal fun frameVisible(payload: Ptr<Unit>): BrowserRect
+
+@Extern(name = "sc_frame_shared", lib = "scoop_cef")
+internal fun frameShared(payload: Ptr<Unit>): Int
+
+@Extern(name = "sc_page_pointer", lib = "scoop_cef")
+internal fun pagePointer(
+    page: Ptr<Unit>,
+    kind: Int,
+    x: Float,
+    y: Float,
+    button: Int,
+    clicks: Int,
+    flags: Int,
+    deltaX: Float,
+    deltaY: Float
+)
+
+@Extern(name = "sc_page_key", lib = "scoop_cef")
+internal fun pageKey(
+    page: Ptr<Unit>,
+    kind: Int,
+    virtualKey: Int,
+    nativeCode: Int,
+    text: Int,
+    flags: Int
+)
+
+@Extern(name = "sc_page_text", lib = "scoop_cef")
+internal fun pageText(
+    page: Ptr<Unit>,
+    kind: Int,
+    text: Ptr<Int8>,
+    start: Int,
+    end: Int
+)
+
+@Extern(name = "sc_page_caret", lib = "scoop_cef")
+internal fun pageCaret(page: Ptr<Unit>): BrowserRect
+
+@Extern(name = "sc_page_edit", lib = "scoop_cef")
+internal fun pageEdit(page: Ptr<Unit>, command: Int)
+
+@Extern(name = "sc_page_cursor", lib = "scoop_cef")
+internal fun pageCursor(page: Ptr<Unit>): Int
+
+@Extern(name = "sc_page_attach", lib = "scoop_cef")
+internal fun pageAttach(page: Ptr<Unit>): Int
+
+@Extern(name = "sc_page_detach", lib = "scoop_cef")
+internal fun pageDetach(page: Ptr<Unit>)

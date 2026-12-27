@@ -1,0 +1,15 @@
+schema = 1
+
+[cone]
+group = "scoop.tests"
+name = "cef-deferred"
+version = "0.1.0"
+kind = "executable"
+supported-targets = ["aarch64-apple-darwin"]
+
+[[sources]]
+path = "src"
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.graphics" = "0.1.12"

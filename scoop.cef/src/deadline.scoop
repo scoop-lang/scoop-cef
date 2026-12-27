@@ -1,0 +1,29 @@
+package scoop.cef
+
+import scoop.asyncio.currentEventLoop
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.time.Duration
+
+/** The operation exceeded its deadline. A timed-out command may already have reached the page. */
+public class CefTimeoutException internal constructor(operation: String, timeout: Duration) :
+    Exception(Some(f"CEF timed out waiting for ${operation} after ${timeout}"))
+
+/** Share a single deadline across navigation, readiness, retries and all input actions. */
+internal class Deadline(private val operation: String, private val timeout: Duration) {
+    private val started = MonotonicTimeSource.markNow()
+
+    fun remaining(): Duration {
+        val elapsed = started.elapsedNow()
+        if (elapsed >= timeout) throw CefTimeoutException(operation, timeout)
+        return timeout - elapsed
+    }
+
+    suspend fun pause(runtime: CefRuntime) {
+        ensureActive()
+        val delay = runtime.pump()
+        val suggested = Duration.milliseconds(if (delay <= 0) 1L else delay.toLong())
+        val left = remaining()
+        currentEventLoop().sleep(if (suggested < left) suggested else left)
+    }
+}

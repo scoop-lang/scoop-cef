@@ -1,0 +1,129 @@
+package scoop.ui.cef
+
+import scoop.cef.Page
+import scoop.surface.InputArea
+import scoop.window.*
+
+// Only marked text belongs to AppKit. Committed text lives in the DOM.
+internal fun emptyComposition(revision: Long): TextInputState = TextInputState(
+    "",
+    Utf8Selection(0L, 0L),
+    revision = revision
+)
+
+internal struct BrowserEdit(val state: TextInputState, val commit: String)
+
+internal fun compose(before: TextInputState, batch: TextInputBatch): BrowserEdit {
+    val applied = before.apply(batch)
+    val text = applied.surroundingText
+    val range = applied.markedRange ?: return BrowserEdit(emptyComposition(applied.revision), text)
+    val marked = text.utf8Slice(range)
+    val selection = Utf8Selection(
+        applied.selection.anchor - range.start,
+        applied.selection.cursor - range.start
+    )
+    val state = TextInputState(
+        marked, selection, Some(Utf8Range(0L, marked.byteLength)), revision = applied.revision
+    )
+    val committed = text.utf8Slice(Utf8Range(0L, range.start)) +
+        text.utf8Slice(Utf8Range(range.end, text.byteLength))
+    return BrowserEdit(state, committed)
+}
+
+// Scoop supplies UTF-8 byte offsets. CEF uses UTF-16 code units.
+internal fun utf16Offset(text: String, bytes: Long): Int {
+    var units = 0
+    for (character in text.utf8Slice(Utf8Range(0L, bytes)))
+        units += if (character.code > 65535) 2 else 1
+    return units
+}
+
+private fun Page.sendText(kind: Int, text: String, start: Int = 0, end: Int = 0) {
+    if (isClosed) return
+    @Unsafe {
+        val handle = nativeHandle()
+        text
+            .withCString { pointer ->
+                @Unsafe {
+                    pageText(handle, kind, pointer, start, end)
+                }
+            }
+    }
+}
+
+internal class BrowserIme(private val window: Window, private val area: InputArea) {
+    private var connection: TextInputConnection? = None
+    private var enabled = false
+    private var current = emptyComposition(0L)
+    val revision: Long get() = current.revision
+
+    fun reset(page: Page) {
+        if (current.markedRange != None) page.sendText(2, "")
+        current = emptyComposition(0L)
+        enabled = false
+        connection = None
+    }
+
+    fun input(page: Page, event: TextInputEvent) {
+        when (event) {
+            case Enabled(val value) -> {
+                reset(page)
+                enabled = true
+                connection = value
+                if (!publish(current, None)) restart(page)
+            }
+
+            case Disabled(val value) -> {
+                if (connection == None || connection == value) reset(page)
+            }
+
+            case Edit(val batch) -> {
+                if (!enabled || !area.isFocusActive) return
+                when (batch.origin) {
+                    case Some(val origin) -> if (connection != Some(origin.connection)) return
+                    case None -> Unit
+                }
+                val change = try {
+                    compose(current, batch)
+                } catch (_: IllegalArgumentException) {
+                    restart(page)
+                    return
+                } catch (_: IllegalStateException) {
+                    restart(page)
+                    return
+                }
+                val composing = current.markedRange != None
+                if (!publish(change.state, batch.origin)) {
+                    restart(page)
+                    return
+                }
+                current = change.state
+                if (change.commit != "") page.sendText(0, change.commit)
+                if (current.markedRange != None) {
+                    val text = current.surroundingText
+                    val selection = current.selection.range
+                    page
+                        .sendText(
+                            1,
+                            text,
+                            utf16Offset(text, selection.start),
+                            utf16Offset(text, selection.end)
+                        )
+                } else if (composing && change.commit == "") {
+                    page.sendText(2, "")
+                }
+            }
+        }
+    }
+
+    private fun publish(snapshot: TextInputState, after: TextInputOrigin?): Boolean =
+        when (connection) {
+            case Some(val id) -> window.publishTextInputState(id, snapshot, after)
+            case None -> true
+        }
+
+    private fun restart(page: Page) {
+        reset(page)
+        val _ = area.restartTextInput()
+    }
+}

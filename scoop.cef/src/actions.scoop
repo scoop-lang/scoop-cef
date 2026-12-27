@@ -1,0 +1,110 @@
+package scoop.cef
+
+import scoop.flatMap
+import scoop.json.*
+
+internal fun evaluationValue(reply: JsonValue): JsonValue {
+    when (reply["exceptionDetails"]) {
+        case Some(val details) -> {
+            val description = details["exception"].flatMap { it["description"] }?.asString()
+            throw CefException(description ?: Json.stringify(details))
+        }
+
+        case None -> {}
+    }
+    val result = reply["result"] ?: throw CefException("DevTools returned no evaluation result")
+    if (result["type"]?.asString() == Some("undefined")) return JsonValue.nullValue()
+    return result["value"] ?:
+        throw CefException("JavaScript value is not JSON: " + Json.stringify(result))
+}
+
+internal fun selectorLiteral(selector: String): String = Json
+    .stringify(JsonValue.fromString(selector))
+
+private fun findTarget(selector: String, action: String): String =
+    "(() => { const e = document.querySelector(" +
+        selectorLiteral(selector) +
+        ");" +
+        """
+        if (!e || e.matches(':disabled') || !e.checkVisibility({visibilityProperty:true})) return null;
+        e.scrollIntoView({block:'center', inline:'center', behavior:'instant'});
+    """ +
+        action +
+        "})()"
+
+internal suspend fun performClick(page: Page, selector: String, deadline: Deadline) {
+    val query = findTarget(
+        selector,
+        """
+        const r = e.getBoundingClientRect();
+        const x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2;
+        const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
+        if (!r.width || !r.height || !e.contains(document.elementFromPoint(x, y))) return null;
+        return [x, y];
+    """
+    )
+    var point = page.runScript(query, deadline)
+    while (point.kind == JsonValueKind.Null) {
+        page.retry(deadline)
+        point = page.runScript(query, deadline)
+    }
+    val x = point[0L]
+    val y = point[1L]
+    val events = ArrayList<JsonValue>()
+    for (kind in ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        val params = jsonObject {
+            add("type", JsonValue.fromString(kind))
+            add("x", x)
+            add("y", y)
+            if (kind != "mouseMoved") {
+                add("button", JsonValue.fromString("left"))
+                add("buttons", JsonValue.fromLong(if (kind == "mousePressed") 1L else 0L))
+                add("clickCount", JsonValue.fromLong(1L))
+            }
+        }
+        events.add(params)
+    }
+    page.sendInput("Input.dispatchMouseEvent", events.toArray(), deadline)
+}
+
+internal suspend fun performFill(page: Page, selector: String, value: String, deadline: Deadline) {
+    val query = findTarget(
+        selector,
+        """
+        if (e.readOnly) return null;
+        e.focus({preventScroll:true});
+        if (document.activeElement !== e) return null;
+        if (e.isContentEditable) {
+            const range = document.createRange();
+            range.selectNodeContents(e);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        } else if (e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement &&
+                     ['text','tel','url','email','password','search'].includes(e.type))) {
+            e.select();
+        } else {
+            throw new Error('Expected an editable text control');
+        }
+        return true;
+    """
+    )
+    while (page.runScript(query, deadline).kind == JsonValueKind.Null)
+        page.retry(deadline)
+    if (value != "") {
+        val params = jsonObject { add("text", JsonValue.fromString(value)) }
+        page.sendInput("Input.insertText", [params], deadline)
+    } else {
+        val events = ArrayList<JsonValue>()
+        for (kind in ["keyDown", "keyUp"]) {
+            val params = jsonObject {
+                add("type", JsonValue.fromString(kind))
+                add("key", JsonValue.fromString("Backspace"))
+                add("code", JsonValue.fromString("Backspace"))
+                add("windowsVirtualKeyCode", JsonValue.fromLong(8L))
+            }
+            events.add(params)
+        }
+        page.sendInput("Input.dispatchKeyEvent", events.toArray(), deadline)
+    }
+}

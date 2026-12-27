@@ -1,0 +1,171 @@
+package scoop.ui.cef
+
+import scoop.cef.Page
+import scoop.graphics.*
+import scoop.graphics.native.*
+
+/** The actual path from CEF's main frame to the UI canvas. */
+public enum BrowserFrameSource {
+    /** CEF supplied BGRA bytes. */
+    Pixels,
+    /** The bridge copied a callback-scoped frame into a separate Metal texture. */
+    MetalCopy,
+    /** CEF keeps the shared surface alive until the final GPU reader releases it. */
+    SharedMetal
+}
+
+/** Metadata from a frame the window accepted. Pixel size includes the device scale factor. */
+public struct BrowserPresentation(
+    val revision: Long,
+    val pixelWidth: Int,
+    val pixelHeight: Int,
+    val source: BrowserFrameSource,
+    val popup: Rect?,
+    val popupSource: BrowserFrameSource? = None
+)
+
+// A shared surface may include padding outside CEF's visible pixel rectangle.
+// ImageRegion borrows the image and enforces strict source bounds during filtering.
+internal fun BrowserRect.region(image: Image): ImageRegion = image
+    .region(PixelRect(x, y, width, height))
+
+private struct LayerImage(val image: Image, val region: ImageRegion, val source: BrowserFrameSource)
+
+private fun layerImage(image: Image, visible: BrowserRect, source: BrowserFrameSource): LayerImage {
+    try {
+        return LayerImage(image, visible.region(image), source)
+    } catch (error: Throwable) {
+        image.close()
+        throw error
+    }
+}
+
+private fun acquire(page: Page, popup: Boolean, device: GpuDevice?): LayerImage? {
+    @Unsafe {
+        val handle = page.nativeHandle()
+        val layer = if (popup) 1 else 0
+        val frame = when (device) {
+            case Some(val gpu) ->
+                gpu
+                    .withNative { native ->
+                        @Unsafe {
+                            return@withNative when (native) {
+                                case Metal(val metal, _) -> pageFrame(handle, layer, Some(metal))
+                                else -> pageFrame(handle, layer, None)
+                            }
+                        }
+                    }
+            case None -> pageFrame(handle, layer, None)
+        }
+        if (frame.width == 0) return None
+        try {
+            val visible = frameVisible(frame.owner.payload)
+            when (frame.texture) {
+                case Some(val texture) -> {
+                    val image = device!!
+                        .importImage(
+                            NativeGpuTexture.Metal(texture),
+                            frame.width,
+                            frame.height,
+                            NativeGpuFormat.Metal(frame.format),
+                            if (frame.format == 80ul)
+                                GpuPixelLayout.Bgra8
+                            else
+                                GpuPixelLayout.Rgba8,
+                            frame.owner
+                        )
+                    return Some(
+                        layerImage(
+                            image, visible,
+                            if (frameShared(frame.owner.payload) == 1)
+                                BrowserFrameSource.SharedMetal
+                            else
+                                BrowserFrameSource.MetalCopy
+                        )
+                    )
+                }
+
+                case None -> {
+                    val count = frame.width.toLong() * frame.height.toLong() * 4L
+                    val image = Image
+                        .fromPixels(
+                            frame.width, frame.height, copyBytesFromPointer(frame.pixels!!, count),
+                            PixelFormat.Bgra8, PixelAlpha.Premultiplied
+                        )
+                    return Some(layerImage(image, visible, BrowserFrameSource.Pixels))
+                }
+            }
+        } finally {
+            releaseFrame(frame.owner.payload)
+        }
+    }
+}
+
+internal class BrowserImages : Closeable {
+    private var device: GpuDevice? = None
+    private var main: LayerImage? = None
+    private var popup: LayerImage? = None
+    private var popupRect: Rect? = None
+    private var revision = -1L
+
+    private fun replace(page: Page, value: Long) {
+        val rect = popupBounds(page)
+        val next = acquire(page, false, device)
+        val overlay = try {
+            if (rect != None) acquire(page, true, device) else None
+        } catch (error: Throwable) {
+            next?.image?.close()
+            throw error
+        }
+        clear()
+        main = next
+        popup = overlay
+        popupRect = when (overlay) {
+            case Some(_) -> rect;
+            case None -> None
+        }
+        revision = value
+    }
+
+    fun draw(page: Page, canvas: Canvas, bounds: Rect, value: Long): BrowserPresentation? {
+        when (device) {
+            case None -> device = canvas.gpuDevice();
+            case Some(_) -> Unit
+        }
+        if (revision != value) replace(page, value)
+        val view = main ?: return None
+        canvas.clipRect(bounds, antiAlias = false)
+        canvas.drawImage(view.region, bounds)
+        when (popup) {
+            case Some(val overlay) -> canvas.drawImage(overlay.region, popupRect!!)
+            case None -> Unit
+        }
+        return Some(
+            BrowserPresentation(
+                revision, view.region.pixelWidth, view.region.pixelHeight, view.source, popupRect,
+                popup?.source
+            )
+        )
+    }
+
+    fun clear() {
+        main?.image?.close()
+        popup?.image?.close()
+        main = None
+        popup = None
+        popupRect = None
+        revision = -1L
+    }
+
+    public override fun close() {
+        clear()
+        device?.close()
+        device = None
+    }
+}
+
+private fun popupBounds(page: Page): Rect? {
+    @Unsafe {
+        return pagePopup(page.nativeHandle()).rect()
+    }
+}
