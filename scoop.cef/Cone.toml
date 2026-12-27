@@ -6,6 +6,13 @@ name = "scoop.cef"
 version = "0.1.0"
 kind = "library"
 description = "基于 CEF 的无窗口浏览器、页面自动化和 DevTools 调用"
+categories = ["web", "automation"]
+keywords = ["CEF", "Chromium", "DevTools", "CDP", "无头浏览器", "自动化", "截图"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/scoop-lang/scoop-cef"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-cef/blob/main/scoop.cef/README.md"
 readme = "README.md"
 supported-targets = [
     "aarch64-apple-darwin",
@@ -28,3 +35,36 @@ path = "tests"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"
+
+[[publish.files]]
+from = "../LICENSE-MIT"
+to = "LICENSE-MIT"
+
+[[publish.files]]
+from = "../LICENSE-APACHE"
+to = "LICENSE-APACHE"
+
+# Applications can build the bridge from the source package alone.
+[[publish.files]]
+from = "../native"
+to = "native"
+
+[[publish.files]]
+from = "../scripts/build.py"
+to = "scripts/build.py"
+
+[[publish.files]]
+from = "../scripts/build_linux.py"
+to = "scripts/build_linux.py"
+
+[[publish.files]]
+from = "../scripts/build_macos.py"
+to = "scripts/build_macos.py"
+
+[[publish.files]]
+from = "../scripts/build_windows.py"
+to = "scripts/build_windows.py"
+
+[[publish.files]]
+from = "../scripts/sdk.py"
+to = "scripts/sdk.py"

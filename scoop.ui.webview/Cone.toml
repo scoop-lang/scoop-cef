@@ -6,6 +6,14 @@ name = "scoop.ui.webview"
 version = "0.1.0"
 kind = "library"
 description = "在 Scoop UI 中显示 CEF 离屏页面并转发窗口输入"
+categories = ["ui", "web"]
+keywords = ["CEF", "Chromium", "WebView", "Skia", "浏览器", "网页", "离屏渲染"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/scoop-lang/scoop-cef"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-cef/blob/main/scoop.ui.webview/README.md"
+readme = "README.md"
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",
@@ -51,3 +59,11 @@ when = { os = ["linux", "windows"] }
 [[sources]]
 path = "platform/direct"
 when = { os = ["darwin", "windows"] }
+
+[[publish.files]]
+from = "../LICENSE-MIT"
+to = "LICENSE-MIT"
+
+[[publish.files]]
+from = "../LICENSE-APACHE"
+to = "LICENSE-APACHE"

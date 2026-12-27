@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      skip-tests:
+        description: Only resolve Scoop for a dry run or a commit with successful main CI
+        type: boolean
+        default: false
+    outputs:
+      scoop-version:
+        value: ${{ jobs.scoop.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  scoop:
+    uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
+
+  sources:
+    needs: scoop
+    if: ${{ !inputs.skip-tests }}
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            driver: scoop
+          - runner: xcode-27
+            target: aarch64-apple-darwin
+            driver: scoop
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc-ucrt
+            driver: sco
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: runner.os == 'macOS'
+        name: Ensure CMake and Ninja are available
+        run: |
+          command -v cmake || brew install cmake
+          command -v ninja || brew install ninja
+      - if: runner.os == 'Linux'
+        name: Install CEF, GTK and virtual desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf curl bzip2 \
+            libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libfontconfig-dev libfreetype-dev \
+            libx11-dev libxkbcommon-dev libegl-dev libgles-dev libdrm-dev libvulkan-dev \
+            libnss3 libasound2t64 libgbm1 libcups2t64 libegl-mesa0 libgl1-mesa-dri libgl1 \
+            fonts-dejavu-core xvfb xauth openbox dbus-x11
+      - name: Check formatting and fetch locked Scoop dependencies
+        shell: bash
+        env:
+          DRIVER: ${{ matrix.driver }}
+        run: |
+          "$DRIVER" fmt --check --workspace
+          "$DRIVER" fmt --check native/windows/entry.scoop
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if "$DRIVER" pm fetch --locked --workspace --purpose test; then exit 0; fi
+          done
+          exit 1
+      # scripts/sdk.py downloads the pinned official CEF archive and verifies its SHA-256.
+      - if: runner.os != 'Linux'
+        name: Build both apps and run both Cone suites and headless automation
+        run: python scripts/test.py --no-window
+      - if: runner.os == 'Linux'
+        name: Build and test both apps on an isolated X11 desktop
+        env:
+          SCOOP_WINDOW_BACKEND: x11
+          SCOOP_RENDERER: gles
+          GDK_BACKEND: x11
+          GSK_RENDERER: gl
+          GTK_A11Y: none
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          # Only the local test pages run without a sandbox on restricted hosts.
+          SCOOP_CEF_NO_SANDBOX: '1'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/cef-desktop"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          xvfb-run -a -s '-screen 0 1366x900x24 -nolisten tcp' dbus-run-session -- \
+            bash -ec 'openbox & exec python scripts/test.py --cpu-only'
+
+  packages:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    outputs:
+      tags: ${{ steps.select.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: select
+        name: Select both library versions from their manifests
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import tomllib
+          from pathlib import Path
+
+          tags = []
+          for name in ("scoop.cef", "scoop.ui.webview"):
+              cone = tomllib.loads(Path(name, "Cone.toml").read_text())["cone"]
+              tags.append(f"{cone['group']}/{cone['name']}/v{cone['version']}")
+          print("tags=" + json.dumps(tags))
+          PY
+
+  candidate:
+    needs: [scoop, packages]
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.packages.outputs.tags) }}
+    uses: ./.github/workflows/publish.yml
+    with:
+      scoop-version: ${{ needs.scoop.outputs.version }}
+      tag: ${{ matrix.tag }}

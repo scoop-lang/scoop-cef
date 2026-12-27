@@ -1,6 +1,6 @@
 # scoop.ui.webview
 
-`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。支持 macOS ARM64、Linux x86-64 和 Windows x64，平台依赖和启动方式见[构建说明](../README.md)。
+`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。支持 macOS ARM64、Linux x86-64 和 Windows x64，平台依赖和启动方式见[构建说明](https://github.com/scoop-lang/scoop-cef/blob/main/README.md)。
 
 以 macOS 为例，从仓库根目录运行本地示例页。首次构建需要下载 CEF SDK 和 Scoop 依赖。
 
@@ -13,7 +13,7 @@ open .build/cef-browser.app
 
 ## 嵌入现有应用
 
-依赖和完整入口见 [示例 Cone](../examples/browser/Cone.toml) 和 [main.scoop](../examples/browser/src/main.scoop)。应用还需要 CEF 运行库、辅助进程及本平台的 `scoop_cef` 原生桥，打包方式见 [构建脚本](../scripts/build.py)。下面的最小入口可替换示例的 `src` 源码。
+依赖和完整入口见 [示例 Cone](https://github.com/scoop-lang/scoop-cef/blob/main/examples/browser/Cone.toml) 和 [main.scoop](https://github.com/scoop-lang/scoop-cef/blob/main/examples/browser/src/main.scoop)。应用还需要 CEF 运行库、辅助进程及本平台的 `scoop_cef` 原生桥，打包方式见 [构建脚本](https://github.com/scoop-lang/scoop-cef/blob/main/scripts/build.py)。下面的最小入口可替换示例的 `src` 源码。
 
 ```scoop
 package scoop.examples.browser

@@ -160,16 +160,20 @@ def headless() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--headless", action="store_true", help="Skip UI and GPU tests")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--sdk", type=Path, default=os.getenv("CEF_ROOT"))
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--headless", action="store_true", help="Build only the CLI")
+    mode.add_argument(
+        "--no-window",
+        action="store_true",
+        help="Build both apps and run both Cone suites and CLI tests without opening a window",
+    )
+    mode.add_argument(
         "--require-deferred", action="store_true", help="Require shared GPU frames"
     )
-    parser.add_argument("--cpu-only", action="store_true", help="Skip GPU tests")
+    mode.add_argument("--cpu-only", action="store_true", help="Skip GPU tests")
     args = parser.parse_args()
-    if (args.headless or args.cpu_only) and args.require_deferred:
-        parser.error("--require-deferred needs the UI tests")
     flags = ["--offline"] if args.offline else []
     target = "headless" if args.headless else "all"
     env = os.environ.copy()
@@ -206,7 +210,7 @@ def main() -> None:
             check=True,
         )
     headless()
-    if not args.headless:
+    if not args.headless and not args.no_window:
         strict = ["--require-shared"] if args.require_deferred else []
         if not args.cpu_only and (sys.platform != "linux" or patched):
             browser(*strict)

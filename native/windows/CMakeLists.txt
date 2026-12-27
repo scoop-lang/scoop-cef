@@ -37,7 +37,8 @@ SET_LIBRARY_TARGET_PROPERTIES(cef_host)
 target_include_directories(cef_host PRIVATE "${SCOOP_INCLUDE}")
 target_link_libraries(cef_host PRIVATE scoop_cef ${CEF_STANDARD_LIBS} shell32)
 
-if(SC_CEF_DEFERRED)
+option(SC_CEF_FRAME_TEST "Build the synthetic producer from the workspace tests" OFF)
+if(SC_CEF_DEFERRED AND SC_CEF_FRAME_TEST)
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cef_frame_test.def"
        CONTENT "EXPORTS\ntest_setup\ntest_block\ntest_take\ntest_progress\nsc_frame_visible\nsc_frame_release\n")
   add_library(cef_frame_test SHARED EXCLUDE_FROM_ALL ../surface.cpp surface.cpp

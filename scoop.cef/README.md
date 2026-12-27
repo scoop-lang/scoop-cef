@@ -2,11 +2,21 @@
 
 通过 CEF 离屏浏览器访问网页，执行 JavaScript，发送浏览器输入或获取 PNG 截图。自动化直接连接当前页面的 DevTools 接口。无需打开调试端口，也无需引入 Scoop UI、窗口或图形库。
 
-支持 macOS ARM64、Linux x86-64 和 Windows x64。使用[打包脚本](../scripts/build.py)将原生桥、CEF 和辅助程序放入应用目录。命令行程序不显示窗口。Linux 使用 headless 后端，macOS 仍需要图形会话。各平台的启动路径见[构建说明](../README.md)。
+支持 macOS ARM64、Linux x86-64 和 Windows x64。使用[打包脚本](https://github.com/scoop-lang/scoop-cef/blob/main/scripts/build.py)将原生桥、CEF 和辅助程序放入应用目录。命令行程序不显示窗口。Linux 使用 headless 后端，macOS 仍需要图形会话。各平台的启动路径见[构建说明](https://github.com/scoop-lang/scoop-cef/blob/main/README.md)。
+
+## 从 Registry 源码包构建原生桥
+
+`scoop.cef` 的源码包内含 `native/` 和构建原生桥的 Python 脚本。CEF SDK 由 [scoop-cef-support](https://github.com/scoop-lang/scoop-cef-support) 单独提供。在可写目录解压源码包后执行以下命令。
+
+```sh
+python3 scripts/build.py native --sdk /path/to/cef-deferred_minimal --require-deferred
+```
+
+编译应用时用 `--library-path` 指向 `.build/native-deferred`，使用原版 SDK 时改为 `.build/native` 并去掉 `--require-deferred`。程序运行还需要同一 SDK 的运行文件、资源和平台辅助程序。请参考[应用仓库](https://github.com/scoop-lang/scoop-cef)中的示例和相应平台打包脚本。
 
 ## 第一个页面
 
-下面的例子只使用内嵌 HTML。将它保存为 [示例](../examples/headless/) 中的独立入口时，请保留示例的直接依赖，并确保该应用只有一个 `main`。
+下面的例子只使用内嵌 HTML。将它保存为 [示例](https://github.com/scoop-lang/scoop-cef/tree/main/examples/headless) 中的独立入口时，请保留示例的直接依赖，并确保该应用只有一个 `main`。
 
 ```scoop
 package scoop.cef.examples

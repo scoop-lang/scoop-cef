@@ -1,0 +1,170 @@
+name: Package and publish one browser Cone
+
+on:
+  workflow_call:
+    inputs:
+      scoop-version:
+        description: Official Scoop release selected by CI
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  TOOLS_REF: 9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: |
+            .github/actions/install-scoop
+            scripts/registry
+          persist-credentials: false
+      - uses: ./tools/.github/actions/install-scoop
+        with:
+          version: ${{ inputs.scoop-version }}
+      - name: Package the selected library and validate its registry entry
+        id: package
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          case "$TAG" in
+            scoop/scoop.cef/v*) name=scoop.cef ;;
+            scoop/scoop.ui.webview/v*) name=scoop.ui.webview ;;
+            *) echo "::error::Expected a release tag for scoop.cef or scoop.ui.webview"; exit 1 ;;
+          esac
+          scoop-pm package -p "scoop:$name" --offline --target-dir "$RUNNER_TEMP/packages"
+          scoop-pm registry init --root candidate
+          scoop-pm registry add --root candidate "$RUNNER_TEMP/packages/package/scoop/$name/"*.tar.zst
+          index="candidate/packages/scoop/$name.json"
+          expected=$(jq -er '"\(.group)/\(.name)/v\(.versions[0].version)"' "$index")
+          if [[ "$TAG" != "$expected" ]]; then
+            echo "::error::Expected release tag $expected"
+            exit 1
+          fi
+          echo "artifact=registry-candidate-${name}-${expected##*/}" >> "$GITHUB_OUTPUT"
+          jq -e '
+            .search == 1 and (.packages | length == 1) and
+            (.packages[0] | .description and (.categories | length > 0) and (.keywords | length > 0))
+          ' candidate/packages.json
+          jq -e '.metadata | .repository and .license and (.authors | length > 0)' candidate/metadata/*/*/*.json
+          if [[ "$name" == scoop.ui.webview ]]; then
+            version=$(jq -er '
+              .versions[0].dependencies[] |
+              select(.key == "scoop:scoop.cef" and .source.kind == "registry" and
+                     .source.registry == "https://registry.scoop-lang.org/") | .version
+            ' "$index")
+            if [[ "$PUBLISH" == true ]]; then
+              echo "Checking that scoop.cef $version has already been released"
+              scoop-pm info "scoop:scoop.cef:$version" --refresh --json | jq -e '.package.yanked == false'
+            fi
+          fi
+      - if: ${{ !inputs.publish }}
+        uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop
+          ref: v${{ inputs.scoop-version }}
+          path: compiler
+          sparse-checkout: tooling/registry
+          persist-credentials: false
+      - if: ${{ !inputs.publish }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - if: ${{ !inputs.publish }}
+        name: Test publication, retry and conflict handling with a local S3 mock
+        run: |
+          python -m venv "$RUNNER_TEMP/registry-test"
+          "$RUNNER_TEMP/registry-test/bin/pip" install 'boto3>=1.38,<2' 'moto[s3]>=5.1,<6'
+          "$RUNNER_TEMP/registry-test/bin/python" tools/scripts/registry/test_publication.py compiler/tooling/registry candidate
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: package
+    if: inputs.publish && github.event_name == 'push' && github.event.deleted != true
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Require a push of the exact release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::The pushed ref must match the packaged release tag"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: |
+            .github/actions/install-scoop
+            scripts/registry
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop
+          ref: v${{ inputs.scoop-version }}
+          path: compiler
+          sparse-checkout: tooling/registry
+          persist-credentials: false
+      - uses: ./tools/.github/actions/install-scoop
+        with:
+          version: ${{ inputs.scoop-version }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: candidate
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install registry writer dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/registry-upload"
+          "$RUNNER_TEMP/registry-upload/bin/pip" install 'boto3>=1.38,<2'
+      - name: Publish the tested archive and refresh the registry
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT_URL: ${{ vars.R2_ENDPOINT_URL }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
+        run: |
+          for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT_URL R2_BUCKET_NAME; do
+            if [[ -z "${!name}" || "${!name}" == REPLACE_ME ]]; then
+              echo "::error::Configure $name before publishing. Empty values and REPLACE_ME are not allowed."
+              exit 1
+            fi
+          done
+          export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+          "$RUNNER_TEMP/registry-upload/bin/python" tools/scripts/registry/upload.py compiler/tooling/registry candidate

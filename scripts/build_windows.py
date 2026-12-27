@@ -67,6 +67,7 @@ def build_native(sdk: Path, deferred: bool, *, frame_test: bool = False) -> Path
         "-DUSE_SANDBOX=ON",
         "-DUSE_ATL=OFF",
         f"-DSC_CEF_DEFERRED={'ON' if deferred else 'OFF'}",
+        f"-DSC_CEF_FRAME_TEST={'ON' if frame_test else 'OFF'}",
         "-Uapi_version" if deferred else "-Dapi_version=15800",
     )
     run(
