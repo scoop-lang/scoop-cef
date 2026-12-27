@@ -4,7 +4,7 @@
 
 ## 构建和使用
 
-在仓库根目录使用 Python 3、Visual Studio 的 x64 C++ 工具、Windows SDK、CMake 以及支持 `x86_64-pc-windows-msvc-ucrt` 的 Scoop。脚本从 PATH 或 Visual Studio 查找 CMake，从 `SCOOP_SYSROOT` 或 `scoopup show` 查找 `share/scoop/include/scoop_app.h`。
+在仓库根目录使用 Python 3、Visual Studio 的 x64 C++ 工具、Windows SDK、CMake 以及支持 `x86_64-pc-windows-msvc-ucrt` 的 Scoop。脚本优先使用 Visual Studio 自带的 CMake，找不到时再从 PATH 查找。构建需要支持 `-A x64` 的 Visual Studio 生成器。脚本从 `SCOOP_SYSROOT` 或 `scoopup show` 查找 `share/scoop/include/scoop_app.h`。
 
 ```powershell
 python scripts/build.py all
@@ -22,6 +22,8 @@ python scripts/build.py all
 | `scoop_app.dll` | 只在主进程加载的 Scoop 应用 |
 | `scoop_cef.dll` | Scoop 与 CEF 之间的 C++ 桥 |
 | CEF 运行文件 | 同一 SDK 的 Release 下 DLL、BIN、JSON 及 Resources 目录内容，保留 locales 和许可文件 |
+
+打包脚本只对新生成的应用目录授予 Chromium 的 `lpacChromeInstallFiles` 能力读取和执行权限，并让其中的文件和子目录继承。安装到其他位置时也需要保留这条权限，否则在用户私有目录运行时可能出现 `Sandbox cannot access executable`。详见 [Chromium 的 LPAC 文件访问说明](https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.108/docs/design/sandbox.md#lpac-file-system-permissions)。
 
 ## 验证共享纹理
 

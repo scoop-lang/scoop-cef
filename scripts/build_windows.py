@@ -11,12 +11,16 @@ from pathlib import Path
 from sdk import APPS, OUT, ROOT, run
 
 TARGET = "x86_64-pc-windows-msvc-ucrt"
+# DeriveCapabilitySidsFromName(L"lpacChromeInstallFiles"), used by Chromium's
+# sandbox/policy/win/sandbox_win.cc for its AppContainer processes.
+LPAC_CHROME_INSTALL_FILES = (
+    "S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-"
+    "2430351297-4240214049-4028510897-3317428798"
+)
 
 
 def cmake_path() -> Path:
-    cmake = shutil.which("cmake.exe")
-    if cmake:
-        return Path(cmake)
+    # A MinGW CMake earlier in PATH may default to Ninja, which rejects -A x64.
     finder = (
         Path(os.environ["ProgramFiles(x86)"])
         / "Microsoft Visual Studio/Installer/vswhere.exe"
@@ -24,11 +28,24 @@ def cmake_path() -> Path:
     location = "Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
     if finder.is_file():
         result = subprocess.check_output(
-            [finder, "-latest", "-products", "*", "-find", location, "-utf8"],
+            [
+                finder,
+                "-latest",
+                "-products",
+                "*",
+                "-requires",
+                "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                "-find",
+                location,
+                "-utf8",
+            ],
             encoding="utf-8",
         ).strip()
         if result:
             return Path(result)
+    cmake = shutil.which("cmake.exe")
+    if cmake:
+        return Path(cmake)
     raise SystemExit("Install CMake and Visual Studio C++ Build Tools for x64")
 
 
@@ -142,6 +159,9 @@ def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
         shutil.copy2(native / "scoop_cef.dll", app)
         for file in ("LICENSE.txt", "CREDITS.html"):
             shutil.copy2(sdk / file, app / ("CEF-" + file))
+        # A private profile directory may not grant Chromium's low-privilege
+        # subprocesses access. Scope read/execute to the new bundle alone.
+        run("icacls.exe", app, "/grant", f"*{LPAC_CHROME_INSTALL_FILES}:(OI)(CI)(RX)")
         if destination.exists():
             shutil.rmtree(destination)
         app.rename(destination)
