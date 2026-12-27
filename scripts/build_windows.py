@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import tempfile
+import uuid
 from pathlib import Path
 
 from sdk import APPS, OUT, ROOT, run
@@ -107,10 +107,15 @@ def hosted_example(kind: str) -> Path:
 def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
     name = APPS[kind]
     destination = OUT / name
-    with tempfile.TemporaryDirectory(dir=OUT) as staging:
-        app = Path(staging) / name
+    # Windows TemporaryDirectory uses an owner-only ACL on Python 3.13+.
+    # A renamed bundle would retain it when built by a different identity.
+    # Inherit the output directory's permissions for the whole staged tree.
+    staging = OUT / f"{name}-{uuid.uuid4().hex}"
+    staging.mkdir()
+    try:
+        app = staging / name
         app.mkdir()
-        binary = Path(staging) / "scoop_app.dll"
+        binary = staging / "scoop_app.dll"
         run(
             "sco.exe",
             "build",
@@ -139,4 +144,6 @@ def bundle(sdk: Path, native: Path, kind: str, offline: bool) -> None:
         if destination.exists():
             shutil.rmtree(destination)
         app.rename(destination)
+    finally:
+        shutil.rmtree(staging)
     print(destination / f"{name}.exe")
