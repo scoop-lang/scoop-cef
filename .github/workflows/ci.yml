@@ -100,6 +100,8 @@ jobs:
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           xvfb-run -a -s '-screen 0 1366x900x24 -nolisten tcp' dbus-run-session -- \
             bash -ec 'openbox & exec python scripts/test.py --cpu-only'
+      - name: Build the native bridge against the published deferred-frame SDK
+        run: python scripts/build.py native --require-deferred
 
   packages:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

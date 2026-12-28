@@ -13,6 +13,12 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build"
 VERSION = "158.0.7+g8900448+chromium-158.0.8127.108"
+DEFERRED_TAG = "v158.0.7"
+DEFERRED_SHA256 = {
+    "macosarm64": "d195269eef63339a92e960b0589180a50757869987cdc1b3aba646d0456bb992",
+    "linux64": "55cd1f6a696579313e74c623c04404ed606d891f61c93fac7cac769c1a4add1c",
+    "windows64": "a8d35e5e42f6a87db4c8a9e5f49170d9f3a241ac68ffdf8d7452375f9157f47d",
+}
 SHA256 = {
     "macosarm64": "45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647",
     "linux64": "c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085",
@@ -38,20 +44,29 @@ def run(*args: object) -> None:
     subprocess.run([str(arg) for arg in args], cwd=ROOT, check=True)
 
 
-def default_sdk(platform: str) -> Path:
-    name = f"cef_binary_{VERSION}_{platform}_minimal.tar.bz2"
-    sdk = OUT / "cef"
+def default_sdk(platform: str, deferred: bool, offline: bool) -> Path:
+    sdk = OUT / ("cef-deferred_minimal" if deferred else "cef")
     if sdk.is_dir():
         return sdk
+    if offline:
+        raise SystemExit("No local CEF SDK. Supply --sdk or run once without --offline")
+    if deferred:
+        chromium = VERSION.split("+chromium-")[1]
+        name = f"scoop-cef-{DEFERRED_TAG}-chromium-{chromium}-{platform}.tar.gz"
+        url = f"https://github.com/scoop-lang/scoop-cef-support/releases/download/{DEFERRED_TAG}/{name}"
+        expected = DEFERRED_SHA256[platform]
+    else:
+        name = f"cef_binary_{VERSION}_{platform}_minimal.tar.bz2"
+        url = "https://cef-builds.spotifycdn.com/" + quote(name)
+        expected = SHA256[platform]
     with tempfile.TemporaryDirectory(dir=OUT) as staging:
         archive = Path(staging) / name
-        url = "https://cef-builds.spotifycdn.com/" + quote(name)
         run("curl", "-fL", "--retry", 3, url, "-o", archive)
         digest = hashlib.sha256()
         with archive.open("rb") as source:
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(chunk)
-        if digest.hexdigest() != SHA256[platform]:
+        if digest.hexdigest() != expected:
             raise SystemExit("Unexpected CEF archive digest")
         source_dir = Path(staging) / "cef"
         source_dir.mkdir()
@@ -110,13 +125,7 @@ def sdk_path(
             if candidate.is_dir():
                 sdk = candidate
                 break
-    if not sdk and require_deferred:
-        raise SystemExit(
-            "Build scoop-cef-support or select a patched SDK via --sdk or CEF_ROOT"
-        )
-    if not sdk and offline and not (OUT / "cef").is_dir():
-        raise SystemExit("No local CEF SDK. Supply --sdk or run once without --offline")
-    sdk = sdk.resolve() if sdk else default_sdk(platform)
+    sdk = sdk.resolve() if sdk else default_sdk(platform, require_deferred, offline)
     deferred = check_sdk(sdk, platform)
     if require_deferred and not deferred:
         raise SystemExit(

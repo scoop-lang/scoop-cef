@@ -13,11 +13,15 @@ Chromium 源码准备、延迟还帧补丁和 CEF SDK 构建由独立的 [scoop-
 
 ## 构建应用
 
-使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred_minimal` 的顺序查找 SDK。未指定且本地没有补丁版时，下载并校验 [CEF 158.0.7](https://cef-builds.spotifycdn.com/index.html) 的官方 minimal SDK 到 `.build/cef`。
+使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred_minimal` 的顺序查找 SDK。
+
+需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred_minimal`。
 
 ```sh
-python3 scripts/build.py all
+python3 scripts/build.py all --require-deferred
 ```
+
+省略 `--require-deferred` 且本地没有补丁版时，脚本下载并校验 [CEF 158.0.7](https://cef-builds.spotifycdn.com/index.html) 的官方 minimal SDK 到 `.build/cef`。
 
 `headless` 只打包命令行应用，`browser` 只打包窗口应用，`native` 仅编译原生桥和辅助程序。`--offline` 复用本地 SDK 和缓存的 Scoop 依赖。`--require-deferred` 拒绝未提供延迟还帧接口的 SDK。请保留输出应用的完整目录，包括辅助程序、资源、库、许可与第三方声明。
 
@@ -86,7 +90,7 @@ python3 scripts/test.py --require-deferred
 
 ## CI 和发布
 
-[CI](.github/workflows/ci.yml) 在主分支推送和 PR 上使用官方 SDK 编译三个平台的应用，测试自动化和两个 Cone。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
+[CI](.github/workflows/ci.yml) 在主分支推送和 PR 上使用官方 SDK 编译三个平台的应用，测试自动化和两个 Cone，并下载已发布的补丁 SDK 编译原生桥。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
 
 [Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.1.0` 或 `scoop/scoop.ui.webview/v0.1.0`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
 

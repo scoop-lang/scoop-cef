@@ -9,8 +9,10 @@
 `scoop.cef` 的源码包内含 `native/` 和构建原生桥的 Python 脚本。CEF SDK 由 [scoop-cef-support](https://github.com/scoop-lang/scoop-cef-support) 单独提供。在可写目录解压源码包后执行以下命令。
 
 ```sh
-python3 scripts/build.py native --sdk /path/to/cef-deferred_minimal --require-deferred
+python3 scripts/build.py native --require-deferred
 ```
+
+没有本地 SDK 时，脚本会下载并校验 [Scoop CEF v158.0.7](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7)。可通过 `--sdk /path/to/cef-deferred_minimal` 指定已解压的 SDK。
 
 编译应用时用 `--library-path` 指向 `.build/native-deferred`，使用原版 SDK 时改为 `.build/native` 并去掉 `--require-deferred`。程序运行还需要同一 SDK 的运行文件、资源和平台辅助程序。请参考[应用仓库](https://github.com/scoop-lang/scoop-cef)中的示例和相应平台打包脚本。
 
