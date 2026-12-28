@@ -13,9 +13,9 @@ Chromium 源码准备、延迟还帧补丁和 CEF SDK 构建由独立的 [scoop-
 
 ## 构建应用
 
-使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred_minimal` 的顺序查找 SDK。
+使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred-<标签>` 的顺序查找 SDK。
 
-需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred_minimal`。
+需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7-scoop.1](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.1) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred-v158.0.7-scoop.1`。自动下载的缓存按标签区分。旧的 `.build/cef-deferred_minimal` 仍可通过 `--sdk` 指定。
 
 ```sh
 python3 scripts/build.py all --require-deferred

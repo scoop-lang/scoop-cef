@@ -3,13 +3,11 @@
 # stock Framework with patched headers or export an incompatible SDK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-sdk=.build/cef
-if [[ -d ../scoop-cef-support/.build/macosarm64/cef-deferred_minimal ]]; then
-    sdk=../scoop-cef-support/.build/macosarm64/cef-deferred_minimal
-elif [[ -d .build/cef-deferred_minimal ]]; then
-    sdk=.build/cef-deferred_minimal
+sdk=${CEF_ROOT:-../scoop-cef-support/.build/macosarm64/cef-deferred_minimal}
+if [[ ! -d "$sdk" && -z ${CEF_ROOT:-} ]]; then
+    sdk=$(python3 -c 'from scripts.sdk import DEFERRED_SDK; print(DEFERRED_SDK)')
 fi
-sdk=$(cd "${CEF_ROOT:-$sdk}" && pwd -P)
+sdk=$(cd "$sdk" && pwd -P)
 work=$(mktemp -d "${TMPDIR:-/tmp}/cef-deferred.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 if ! grep -q OnAcceleratedPaintWithFrame "$sdk/include/cef_render_handler.h"; then

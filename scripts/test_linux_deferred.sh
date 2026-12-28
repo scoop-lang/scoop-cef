@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 support=${SCOOP_CEF_SUPPORT_DIR:-../scoop-cef-support}
 sdk=${CEF_ROOT:-"$support/.build/linux64/cef-deferred_minimal"}
 if [[ ! -d "$sdk" && -z ${CEF_ROOT:-} ]]; then
-    sdk=.build/cef
+    sdk=$(python3 -c 'from scripts.sdk import DEFERRED_SDK; print(DEFERRED_SDK)')
+    [[ -d "$sdk" ]] || sdk=.build/cef
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/cef-linux-frame.XXXXXX")
 trap 'rm -r "$work"' EXIT

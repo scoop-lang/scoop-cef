@@ -13,10 +13,11 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build"
 VERSION = "158.0.7+g8900448+chromium-158.0.8127.108"
-DEFERRED_TAG = "v158.0.7"
+DEFERRED_TAG = "v158.0.7-scoop.1"
+DEFERRED_SDK = OUT / f"cef-deferred-{DEFERRED_TAG}"
 DEFERRED_SHA256 = {
-    "macosarm64": "d195269eef63339a92e960b0589180a50757869987cdc1b3aba646d0456bb992",
-    "linux64": "55cd1f6a696579313e74c623c04404ed606d891f61c93fac7cac769c1a4add1c",
+    "macosarm64": "21f3aa7bdde766b43ac82a00fd7c87f75a70639a16e49b4afaad2170626130e2",
+    "linux64": "ecbb05c29aa395ddaf60cdcb589e52c1e1e5e7e018ae1a4cc5b005a5eeb29999",
     "windows64": "a8d35e5e42f6a87db4c8a9e5f49170d9f3a241ac68ffdf8d7452375f9157f47d",
 }
 SHA256 = {
@@ -45,7 +46,7 @@ def run(*args: object) -> None:
 
 
 def default_sdk(platform: str, deferred: bool, offline: bool) -> Path:
-    sdk = OUT / ("cef-deferred_minimal" if deferred else "cef")
+    sdk = DEFERRED_SDK if deferred else OUT / "cef"
     if sdk.is_dir():
         return sdk
     if offline:
@@ -120,8 +121,8 @@ def sdk_path(
 ) -> tuple[Path, bool]:
     OUT.mkdir(exist_ok=True)
     if not sdk:
-        for folder in (ROOT.parent / "scoop-cef-support" / ".build" / platform, OUT):
-            candidate = folder / "cef-deferred_minimal"
+        support = ROOT.parent / "scoop-cef-support" / ".build" / platform
+        for candidate in (support / "cef-deferred_minimal", DEFERRED_SDK):
             if candidate.is_dir():
                 sdk = candidate
                 break
