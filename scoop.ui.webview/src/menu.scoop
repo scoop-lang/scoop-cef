@@ -1,0 +1,135 @@
+package scoop.ui.webview
+
+import scoop.cef.Page
+import scoop.graphics.Rect
+import scoop.surface.InputArea
+import scoop.ui.*
+import scoop.window.*
+
+// CEF supplies the menu after the renderer has handled the DOM contextmenu
+// event. Opening a popup directly on mouse-down would bypass preventDefault().
+@CLayout
+private struct MenuRequest(val serial: ULong, val x: Int, val y: Int, val count: Int)
+
+@CLayout
+private struct MenuEntry(
+    val label: Ptr<Int8>,
+    val parent: Int,
+    val kind: Int,
+    val enabled: Int,
+    val checked: Int
+)
+
+@Extern(name = "sc_page_menu", lib = "scoop_cef")
+private fun pageMenu(page: Ptr<Unit>): MenuRequest
+
+@Extern(name = "sc_page_menu_item", lib = "scoop_cef")
+private fun pageMenuItem(page: Ptr<Unit>, index: Int): MenuEntry
+
+@Extern(name = "sc_page_menu_finish", lib = "scoop_cef")
+private fun finishMenu(page: Ptr<Unit>, serial: ULong, index: Int)
+
+internal fun browserMenuKind(kind: Int, checked: Boolean): MenuItemKind = when (kind) {
+    1 -> MenuItemKind.Action
+    2 -> MenuItemKind.Checkbox(checked)
+    3 -> MenuItemKind.Radio(checked)
+    4 -> MenuItemKind.Separator
+    5 -> MenuItemKind.Submenu
+    else -> throw IllegalArgumentException(Some("Invalid browser menu item"))
+}
+
+private fun Page.menuRequest(): MenuRequest {
+    @Unsafe {
+        return pageMenu(nativeHandle())
+    }
+}
+
+private fun Menu.populate(page: Page, count: Int): ArrayList<MenuItemId> {
+    val ids = ArrayList<MenuItemId>()
+    @Unsafe {
+        val handle = page.nativeHandle()
+        for (index in 0..<count) {
+            val entry = pageMenuItem(handle, index)
+            val label = String.fromCString(entry.label)
+            val kind = browserMenuKind(entry.kind, entry.checked != 0)
+            val parent = if (entry.parent < 0) None else Some(ids[entry.parent.toLong()])
+            ids.add(insert(MenuItemDescription(label, kind, entry.enabled != 0), parent))
+        }
+    }
+    return ids
+}
+
+private fun Page.completeMenu(serial: ULong, index: Int = -1) {
+    if (!isClosed) {
+        @Unsafe {
+            finishMenu(nativeHandle(), serial, index)
+        }
+    }
+}
+
+internal class BrowserMenu(private val scope: ComponentScope, private val area: InputArea) {
+    private var serial = 0uL
+    private var menu: Menu? = None
+    private var observer: Closeable? = None
+
+    // The native host cancels the CEF continuation on blur, detach and close.
+    fun close() {
+        serial = 0uL
+        observer?.close()
+        observer = None
+        menu?.close()
+        menu = None
+    }
+
+    fun update(page: Page) {
+        val request = page.menuRequest()
+        if (request.serial == serial) return
+        close()
+        if (request.serial == 0uL) return
+        val window = scope.nativeWindow
+        val point = area.toWindow(Rect(request.x.toDouble(), request.y.toDouble(), 0.0, 0.0))
+        if (point ==
+            None ||
+            !area.isFocusActive ||
+            !area.scope.isInputAllowed ||
+            window.state !=
+            WindowState.Open ||
+            window.isInputBlocked ||
+            !scope.application.desktopCapabilities().menus.popup
+        ) {
+            page.completeMenu(request.serial)
+            return
+        }
+
+        try {
+            val popup = scope.application.createMenu()
+            menu = Some(popup)
+            val ids = popup.populate(page, request.count)
+            val placement = PopupPlacement.Pointer(LogicalPosition(point!!.x, point!!.y))
+            val session = window.showPopup(popup, placement)
+            serial = request.serial
+            observer = Some(
+                scope
+                    .observePopup(session) { result ->
+                        if (serial == request.serial) {
+                            var selected = -1
+                            when (result) {
+                                case Selected(val item) -> {
+                                    for (index in 0L..<ids.size)
+                                        if (ids[index] == item) selected = index.toInt()
+                                }
+
+                                else -> Unit
+                            }
+                            close()
+                            page.completeMenu(request.serial, selected)
+                        }
+                    }
+            )
+        } catch (error: Throwable) {
+            close()
+            page.completeMenu(request.serial)
+            throw error
+        }
+    }
+}

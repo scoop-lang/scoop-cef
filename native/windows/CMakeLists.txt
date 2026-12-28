@@ -22,7 +22,8 @@ list(JOIN FUNCTIONS "\n" EXPORTS)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/scoop_cef.def"
      CONTENT "EXPORTS\n${EXPORTS}\n")
 
-add_library(scoop_cef SHARED ../page.cpp ../input.cpp ../runtime.cpp ../surface.cpp
+add_library(scoop_cef SHARED ../page.cpp ../input.cpp ../context_menu.cpp
+  ../runtime.cpp ../surface.cpp
   platform.cpp surface.cpp "${CMAKE_CURRENT_BINARY_DIR}/scoop_cef.def")
 SET_LIBRARY_TARGET_PROPERTIES(scoop_cef)
 target_include_directories(scoop_cef PRIVATE ..)

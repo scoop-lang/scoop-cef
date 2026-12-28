@@ -42,6 +42,7 @@ private class BrowserElement(
     private val focus = scope.focusTarget(area)
     private val ime = BrowserIme(window, area)
     private val pointer = BrowserPointer(window, area)
+    private val menu = BrowserMenu(scope, area)
     private val images = BrowserImages()
     private var painted: BrowserPresentation? = None
     private var accepted = -1L
@@ -88,6 +89,7 @@ private class BrowserElement(
         timer.cancel()
         if (!attached) return
         attached = false
+        menu.close()
         pointer.cancel(page)
         ime.reset(page)
         if (!page.isClosed) {
@@ -135,6 +137,7 @@ private class BrowserElement(
             scope.requestFrame()
         } else {
             timer.cancel()
+            menu.close()
             pointer.cancel(page)
             images.clear()
             revision = -1L
@@ -153,6 +156,7 @@ private class BrowserElement(
             return
         }
         updateOrigin()
+        menu.update(page)
         @Unsafe {
             if (pageRevision(page.nativeHandle()) != revision) scope.requestFrame()
         }
@@ -183,7 +187,10 @@ private class BrowserElement(
                 }
 
                 case FocusChanged(val active) -> {
-                    if (!active) pointer.cancel(page)
+                    if (!active) {
+                        menu.close()
+                        pointer.cancel(page)
+                    }
                     @Unsafe {
                         pageFocus(page.nativeHandle(), if (active) 1 else 0)
                     }

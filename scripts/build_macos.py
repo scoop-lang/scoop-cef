@@ -76,6 +76,7 @@ def build_native(sdk: Path, deferred: bool) -> Path:
         "@rpath/libscoop_cef.dylib",
         "native/page.cpp",
         "native/input.cpp",
+        "native/context_menu.cpp",
         "native/surface.cpp",
         "native/darwin/surface.mm",
         "-x",

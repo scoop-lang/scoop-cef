@@ -1,0 +1,7 @@
+package scoop.examples.browser
+
+// Exercise both DOM targets without leaving a native menu waiting for user input.
+internal suspend fun WindowInput.checkContextMenus() {
+    contextClick("note", true)
+    contextClick("caption", true)
+}

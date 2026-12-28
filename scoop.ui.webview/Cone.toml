@@ -3,7 +3,7 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.ui.webview"
-version = "0.1.0"
+version = "0.1.1"
 kind = "library"
 description = "在 Scoop UI 中显示 CEF 离屏页面并转发窗口输入"
 categories = ["ui", "web"]
@@ -26,7 +26,7 @@ path = "src"
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
 "scoop:scoop.std" = "0.1.2"
-"scoop:scoop.cef" = { version = "0.1.0", path = "../scoop.cef" }
+"scoop:scoop.cef" = { version = "0.1.1", path = "../scoop.cef" }
 "scoop:scoop.graphics" = "0.1.12"
 "scoop:scoop.input" = "0.1.0"
 "scoop:scoop.platform" = "0.1.9"

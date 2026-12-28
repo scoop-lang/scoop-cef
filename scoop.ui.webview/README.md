@@ -1,6 +1,6 @@
 # scoop.ui.webview
 
-`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉菜单。组件与页面可以独立关闭。支持 macOS ARM64、Linux x86-64 和 Windows x64，平台依赖和启动方式见[构建说明](https://github.com/scoop-lang/scoop-cef/blob/main/README.md)。
+`browserView(page)` 把已有的 `scoop.cef.Page` 嵌入 Scoop UI，由 Skia 合成网页和下拉列表。组件与页面可以独立关闭。支持 macOS ARM64、Linux x86-64 和 Windows x64，平台依赖和启动方式见[构建说明](https://github.com/scoop-lang/scoop-cef/blob/main/README.md)。
 
 以 macOS 为例，从仓库根目录运行本地示例页。首次构建需要下载 CEF SDK 和 Scoop 依赖。
 
@@ -9,7 +9,13 @@ python3 scripts/build.py browser
 open .build/cef-browser.app
 ```
 
-用 `open -n .build/cef-browser.app --args URL` 打开指定网页。用 `--self-test` 检查窗口输入、中文组合、下拉菜单、尺寸变化和重新挂载，用 `--cpu --self-test` 验证软件帧。自测需要可显示且能获得焦点的窗口。
+用 `open -n .build/cef-browser.app --args URL` 打开指定网页。用 `--self-test` 检查窗口输入、中文组合、右键菜单、下拉列表、尺寸变化和重新挂载，用 `--cpu --self-test` 验证软件帧。自测需要可显示且能获得焦点的窗口。
+
+## 右键菜单
+
+网页先收到 `contextmenu` 事件。如果网页调用了 `preventDefault()`，它可以自行显示菜单。其余情况下，WebView 在点击位置用 `scoop.window` 的原生菜单显示 CEF 提供的命令，保留禁用状态和子菜单。输入框中的撤销、剪切、复制、粘贴和全选等操作由 CEF 对当前网页执行。
+
+从 0.1.0 升级时请用 `scoop.cef` 0.1.1 配套源码重新构建应用的 `scoop_cef` 原生桥。CEF SDK 可以继续使用 158.0.7。
 
 ## 嵌入现有应用
 

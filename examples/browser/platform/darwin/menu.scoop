@@ -1,0 +1,40 @@
+package scoop.examples.browser
+
+import scoop.asyncio.currentEventLoop
+import scoop.platform.time.MonotonicTimeSource
+import scoop.time.Duration
+
+@Extern(name = "sc_test_expect_menu")
+private fun expectMenu(index: Int)
+
+@Extern(name = "sc_test_menu_result")
+private fun menuResult(): Int
+
+private suspend fun WindowInput.nativeMenu(id: String, index: Int) {
+    @Unsafe {
+        expectMenu(index)
+    }
+    contextClick(id, false)
+    val deadline = MonotonicTimeSource.now() + Duration.seconds(5L)
+    while (true) {
+        @Unsafe {
+            if (menuResult() > 0) return
+            if (menuResult() < 0)
+                throw IllegalStateException(Some("Missing or disabled menu item on " + id))
+        }
+        if (MonotonicTimeSource.now() >= deadline)
+            throw IllegalStateException(Some("Missing macOS context menu on " + id))
+        currentEventLoop().sleep(Duration.milliseconds(12L))
+    }
+}
+
+internal suspend fun WindowInput.checkContextMenus() {
+    contextClick("note", true)
+    nativeMenu("caption", -1)
+    // CEF's default editable model begins with Undo and Redo in every locale.
+    nativeMenu("note", 0)
+    expect("document.getElementById('note').value === ''")
+    nativeMenu("note", 1)
+    expect("document.getElementById('note').value === '中文'")
+    println("macOS context menu dismissal, undo and redo passed")
+}

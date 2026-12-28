@@ -12,7 +12,7 @@ import scoop.window.*
 
 // Dispatch at the same boundary as native window events. Use DevTools only to
 // find DOM coordinates, observe the input that Chromium received and await it.
-private class WindowInput(
+internal class WindowInput(
     private val host: UiHost,
     private val active: ActiveApplication,
     private val window: Window,
@@ -51,17 +51,29 @@ private class WindowInput(
         )
     }
 
-    suspend fun click(id: String) {
+    suspend fun click(id: String, button: MouseButton = MouseButton.Left) {
         val pointer = point(id)
         send(WindowEvent.Pointer(PointerEvent.Moved(pointer)))
         send(
             WindowEvent
-                .Pointer(PointerEvent.Button(pointer, MouseButton.Left, ElementState.Pressed, 1))
+                .Pointer(PointerEvent.Button(pointer, button, ElementState.Pressed, 1))
         )
         send(
             WindowEvent
-                .Pointer(PointerEvent.Button(pointer, MouseButton.Left, ElementState.Released, 1))
+                .Pointer(PointerEvent.Button(pointer, button, ElementState.Released, 1))
         )
+    }
+
+    suspend fun contextClick(id: String, intercept: Boolean) {
+        val handler = if (intercept) "e.preventDefault();" else ""
+        val _ = page
+            .evaluate(
+                "events.menu = null; addEventListener('contextmenu', e => { " +
+                    handler +
+                    " if (e.isTrusted && e.button === 2) events.menu = e.target.id; }, {once:true}); true"
+            )
+        click(id, MouseButton.Right)
+        expect("events.menu === '" + id + "'")
     }
 
     suspend fun wheel() {
@@ -212,6 +224,7 @@ internal suspend fun checkBrowser(
     input.expect("events.compositionstart === true")
     input.text(TextInputOperation.Commit("中文", TextReplacement.CurrentSelection))
     input.expect("events.input === true && document.getElementById('note').value === '中文'")
+    input.checkContextMenus()
     input.click("apply")
     input.expect("document.getElementById('caption').textContent === '中文'")
     val current = awaitFrame(frames, initial.revision, cpu, "input")

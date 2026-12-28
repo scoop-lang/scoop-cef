@@ -5,7 +5,7 @@
 | 入口 | 用途 |
 | --- | --- |
 | [scoop.cef](scoop.cef/README.md) | 创建浏览器、会话和页面，导航、等待元素、输入、执行 JS、截图和调用 CDP |
-| [scoop.ui.webview](scoop.ui.webview/README.md) | `browserView(page)` 通过 Skia 合成网页和菜单，转发缩放、可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法 |
+| [scoop.ui.webview](scoop.ui.webview/README.md) | `browserView(page)` 通过 Skia 合成网页和下拉列表，用窗口原生菜单显示右键命令，转发缩放、可见性、焦点、鼠标、滚轮、键盘、编辑命令和输入法 |
 | [原生桥](native/cef_bridge.h) | 在 C++ 侧接收 CEF 回调，Scoop 在主线程取得结果 |
 | [ArkWeb 调研](docs/arkweb.md) | HarmonyOS 自动化、纹理导出、帧归还和输入的可行性与真机验证计划 |
 
@@ -84,7 +84,7 @@ python3 scripts/test.py --require-deferred
 
 只验证自动化可用 `--headless`。没有可聚焦窗口的构建机可用 `--no-window`，它会构建两个应用并运行两套 Cone 单测和 headless 自测。需要验证真实 GPU 帧共享时使用 `--require-deferred`。
 
-脚本先构建应用和运行 Cone 单测，再用本地 HTTP 服务验证导航、会话共享与隔离、表单、可信输入、脚本异常、超时、取消和 PNG 尺寸。窗口测试需要能获得焦点的桌面。测试通过 `UiHost` 转发输入并检查网页响应、菜单弹层、尺寸变化和重新挂载。GPU 路径还要接收 64 个不同版本的动画帧。严格模式在整个测试期间检查主帧和菜单，任何复制或软件回退都会失败，软件渲染另测。
+脚本先构建应用和运行 Cone 单测，再用本地 HTTP 服务验证导航、会话共享与隔离、表单、可信输入、脚本异常、超时、取消和 PNG 尺寸。窗口测试需要能获得焦点的桌面。测试通过 `UiHost` 转发输入并检查网页响应、右键事件、下拉列表、尺寸变化和重新挂载。macOS 还会在真实的系统菜单中取消页面菜单，再在输入框里执行撤销和重做。GPU 路径还要接收 64 个不同版本的动画帧。严格模式在整个测试期间检查主帧和下拉列表帧，任何复制或软件回退都会失败，软件渲染另测。
 
 在支持延迟归还的 SDK 上，测试还会运行独立的原生帧生产者，检查纹理导入、可见区域、像素和帧归还。参见 [Metal 与 D3D12 的绘制测试](tests/deferred/src/main.scoop) 和 [Linux 的 dma-buf 测试](tests/linux/producer.cpp)。
 
@@ -92,7 +92,7 @@ python3 scripts/test.py --require-deferred
 
 [CI](.github/workflows/ci.yml) 在主分支推送和 PR 上使用官方 SDK 编译三个平台的应用，测试自动化和两个 Cone，并下载已发布的补丁 SDK 编译原生桥。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
 
-[Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.1.0` 或 `scoop/scoop.ui.webview/v0.1.0`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
+[Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.1.1` 或 `scoop/scoop.ui.webview/v0.1.1`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
 
 正式上传使用仓库变量 `R2_ENDPOINT_URL`、`R2_BUCKET_NAME` 和仓库密钥 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`。缺少配置或仍为 `REPLACE_ME` 时会停止上传。构建和手动演练无需这些凭据。
 

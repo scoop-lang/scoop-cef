@@ -3,9 +3,11 @@
 #include "surface.h"
 #include <map>
 #include <string>
+#include <vector>
 
 class Page final : public CefClient,
                    public CefLifeSpanHandler,
+                   public CefContextMenuHandler,
                    public CefLoadHandler,
                    public CefRequestHandler,
                    public CefDisplayHandler,
@@ -17,6 +19,19 @@ public:
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return surface; }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override {
+    return this;
+  }
+  bool RunContextMenu(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                      CefRefPtr<CefContextMenuParams> params,
+                      CefRefPtr<CefMenuModel> model,
+                      CefRefPtr<CefRunContextMenuCallback> callback) override;
+  void OnContextMenuDismissed(CefRefPtr<CefBrowser>,
+                              CefRefPtr<CefFrame>) override;
+  ScContextMenu PendingMenu() const;
+  ScMenuItem MenuItem(int32_t index) const;
+  void FinishMenu(int32_t index = -1);
+
   // A new top-level browser needs its own Page and explicit owner. Select
   // menus are OSR paint layers and do not pass through this hook.
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int,
@@ -66,6 +81,16 @@ public:
   std::string title, url, load_error, fatal_error;
 
 private:
+  struct MenuEntry {
+    std::string label;
+    int32_t parent, command, kind;
+    bool enabled, checked;
+  };
+  std::vector<MenuEntry> menu_items_;
+  ScContextMenu menu_{};
+  CefRefPtr<CefRunContextMenuCallback> menu_callback_;
+  void AppendMenu(CefRefPtr<CefMenuModel> model, int32_t parent);
+
   int last_request_ = 0;
   bool dispatching_ = false;
   CefRefPtr<CefRegistration> observer_;
