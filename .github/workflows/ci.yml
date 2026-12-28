@@ -100,8 +100,10 @@ jobs:
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           xvfb-run -a -s '-screen 0 1366x900x24 -nolisten tcp' dbus-run-session -- \
             bash -ec 'openbox & exec python scripts/test.py --cpu-only'
-      - name: Build the native bridge against the published deferred-frame SDK
-        run: python scripts/build.py native --require-deferred
+      - name: Build both apps and test headless automation with the published deferred-frame SDK
+        env:
+          SCOOP_CEF_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: python scripts/test.py --require-deferred --no-window
 
   packages:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

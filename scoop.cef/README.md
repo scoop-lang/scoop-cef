@@ -12,7 +12,7 @@
 python3 scripts/build.py native --require-deferred
 ```
 
-没有本地 SDK 时，脚本会下载并校验 [Scoop CEF v158.0.7-scoop.1](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.1)。可通过 `--sdk /path/to/cef-deferred_minimal` 指定已解压的 SDK。
+没有本地 SDK 时，脚本会下载并校验 [Scoop CEF v158.0.7-scoop.2](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.2)。可通过 `--sdk /path/to/cef-deferred_minimal` 指定已解压的 SDK。
 
 编译应用时用 `--library-path` 指向 `.build/native-deferred`，使用原版 SDK 时改为 `.build/native` 并去掉 `--require-deferred`。程序运行还需要同一 SDK 的运行文件、资源和平台辅助程序。请参考[应用仓库](https://github.com/scoop-lang/scoop-cef)中的示例和相应平台打包脚本。
 

@@ -13,12 +13,12 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build"
 VERSION = "158.0.7+g8900448+chromium-158.0.8127.108"
-DEFERRED_TAG = "v158.0.7-scoop.1"
+DEFERRED_TAG = "v158.0.7-scoop.2"
 DEFERRED_SDK = OUT / f"cef-deferred-{DEFERRED_TAG}"
 DEFERRED_SHA256 = {
-    "macosarm64": "21f3aa7bdde766b43ac82a00fd7c87f75a70639a16e49b4afaad2170626130e2",
-    "linux64": "ecbb05c29aa395ddaf60cdcb589e52c1e1e5e7e018ae1a4cc5b005a5eeb29999",
-    "windows64": "a8d35e5e42f6a87db4c8a9e5f49170d9f3a241ac68ffdf8d7452375f9157f47d",
+    "macosarm64": "6af2559cda7f057f0085de7b43caa2709c16d9264b07cf955d9f5ee15a3354de",
+    "linux64": "c97ac5f394e4289f290266d31c94e2e98d43a5a21261a7ef1dd098f961701ae7",
+    "windows64": "092bcfc39fbab2a0de330f99c3377d0055a45430a02375705ba8bffe0200d6db",
 }
 SHA256 = {
     "macosarm64": "45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647",

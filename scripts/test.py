@@ -162,15 +162,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--sdk", type=Path, default=os.getenv("CEF_ROOT"))
+    parser.add_argument(
+        "--require-deferred",
+        action="store_true",
+        help="Require the deferred-frame SDK and shared frames in GPU tests",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--headless", action="store_true", help="Build only the CLI")
     mode.add_argument(
         "--no-window",
         action="store_true",
         help="Build both apps and run both Cone suites and CLI tests without opening a window",
-    )
-    mode.add_argument(
-        "--require-deferred", action="store_true", help="Require shared GPU frames"
     )
     mode.add_argument("--cpu-only", action="store_true", help="Skip GPU tests")
     args = parser.parse_args()

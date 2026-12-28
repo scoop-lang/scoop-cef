@@ -15,7 +15,7 @@ Chromium 源码准备、延迟还帧补丁和 CEF SDK 构建由独立的 [scoop-
 
 使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred-<标签>` 的顺序查找 SDK。
 
-需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7-scoop.1](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.1) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred-v158.0.7-scoop.1`。自动下载的缓存按标签区分。旧的 `.build/cef-deferred_minimal` 仍可通过 `--sdk` 指定。
+需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7-scoop.2](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.2) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred-v158.0.7-scoop.2`。自动下载的缓存按标签区分。旧的 `.build/cef-deferred_minimal` 仍可通过 `--sdk` 指定。
 
 ```sh
 python3 scripts/build.py all --require-deferred
@@ -77,12 +77,13 @@ python scripts/build.py all
 ```sh
 python3 scripts/test.py --headless
 python3 scripts/test.py --no-window
+python3 scripts/test.py --no-window --require-deferred
 python3 scripts/test.py --cpu-only
 python3 scripts/test.py
 python3 scripts/test.py --require-deferred
 ```
 
-只验证自动化可用 `--headless`。没有可聚焦窗口的构建机可用 `--no-window`，它会构建两个应用并运行两套 Cone 单测和 headless 自测。需要验证真实 GPU 帧共享时使用 `--require-deferred`。
+只验证自动化可用 `--headless`。没有可聚焦窗口的构建机可用 `--no-window`，它会构建两个应用并运行两套 Cone 单测和 headless 自测。加上 `--require-deferred` 可指定使用支持延迟还帧的 SDK。单独使用 `--require-deferred` 还会验证真实 GPU 帧共享。
 
 脚本先构建应用和运行 Cone 单测，再用本地 HTTP 服务验证导航、会话共享与隔离、表单、可信输入、脚本异常、超时、取消和 PNG 尺寸。窗口测试需要能获得焦点的桌面。测试通过 `UiHost` 转发输入并检查网页响应、菜单弹层、尺寸变化和重新挂载。GPU 路径还要接收 64 个不同版本的动画帧。严格模式在整个测试期间检查主帧和菜单，任何复制或软件回退都会失败，软件渲染另测。
 
@@ -90,7 +91,7 @@ python3 scripts/test.py --require-deferred
 
 ## CI 和发布
 
-[CI](.github/workflows/ci.yml) 在主分支推送和 PR 上使用官方 SDK 编译三个平台的应用，测试自动化和两个 Cone，并下载已发布的补丁 SDK 编译原生桥。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
+[CI](.github/workflows/ci.yml) 在主分支推送和 PR 上分别使用上游官方 SDK 和已发布的补丁 SDK，在三个平台编译两个应用、运行两套 Cone 单测和 headless 自测。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
 
 [Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.1.0` 或 `scoop/scoop.ui.webview/v0.1.0`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
 
