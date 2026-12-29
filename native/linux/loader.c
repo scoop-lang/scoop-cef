@@ -33,6 +33,11 @@
   X(void, sc_page_origin, (void *p, int32_t x, int32_t y), (p, x, y), (void)0) \
   X(int64_t, sc_page_revision, (void *p), (p), 0)                              \
   X(ScRect, sc_page_popup, (void *p), (p), (ScRect){0})                        \
+  X(ScContextMenu, sc_page_menu, (void *p), (p), (ScContextMenu){0})           \
+  X(ScMenuItem, sc_page_menu_item, (void *p, int32_t index), (p, index),       \
+    (ScMenuItem){0})                                                           \
+  X(void, sc_page_menu_finish, (void *p, uint64_t id, int32_t index),          \
+    (p, id, index), (void)0)                                                   \
   X(ScFrame, sc_page_frame, (void *p, int32_t popup, const void *device),      \
     (p, popup, device), (ScFrame){0})                                          \
   X(ScRect, sc_frame_visible, (void *frame), (frame), (ScRect){0})             \

@@ -3,7 +3,7 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.cef"
-version = "0.1.0"
+version = "0.1.1"
 kind = "library"
 description = "基于 CEF 的无窗口浏览器、页面自动化和 DevTools 调用"
 categories = ["web", "automation"]

@@ -34,6 +34,7 @@ void Page::Close() {
   if (closing)
     return;
   closing = true;
+  FinishMenu();
   surface->SetVisible(false);
   FailPending("Page closed");
   // Do not destroy the DevTools target from inside one of its own callbacks.
@@ -68,6 +69,7 @@ void Page::OnLoadingStateChange(CefRefPtr<CefBrowser> value, bool loading, bool,
     return;
   loaded = !loading;
   if (loading) {
+    FinishMenu();
     load_error.clear();
   } else {
     if (auto frame = value->GetMainFrame())

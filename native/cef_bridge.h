@@ -46,6 +46,23 @@ typedef struct {
   int32_t x, y, width, height;
 } ScRect;
 ScRect sc_page_popup(void *page); // Empty when hidden.
+// Only one native menu is active per page. It is separate from PET_POPUP.
+// Coordinates are view-local DIPs. A zero serial means no pending menu.
+typedef struct {
+  uint64_t serial;
+  int32_t x, y, count;
+} ScContextMenu;
+typedef struct {
+  const char *label; // Borrowed until the next bridge call.
+  int32_t parent;    // Index of an earlier submenu, or -1 for a root item.
+  int32_t kind;      // 1 command, 2 checkbox, 3 radio, 4 separator, 5 submenu.
+  int32_t enabled, checked;
+} ScMenuItem;
+ScContextMenu sc_page_menu(void *page);
+ScMenuItem sc_page_menu_item(void *page, int32_t index);
+// Complete the matching request exactly once. A negative index cancels it.
+void sc_page_menu_finish(void *page, uint64_t serial, int32_t index);
+
 typedef struct {
   void *payload;
   void (*retain)(void *);

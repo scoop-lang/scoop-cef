@@ -102,6 +102,16 @@ private class BrowserInputTest {
     }
 
     @Test
+    fun `context menus keep item types and check state`() {
+        assertEquals(MenuItemKind.Action, browserMenuKind(1, false))
+        assertEquals(MenuItemKind.Checkbox(true), browserMenuKind(2, true))
+        assertEquals(MenuItemKind.Radio(false), browserMenuKind(3, false))
+        assertEquals(MenuItemKind.Separator, browserMenuKind(4, false))
+        assertEquals(MenuItemKind.Submenu, browserMenuKind(5, false))
+        assertFailsWith<IllegalArgumentException> { browserMenuKind(0, false) }
+    }
+
+    @Test
     fun `input mappings preserve modifier combinations, button order and key meaning`() {
         val sides = ModifierSides(None, None)
         val flags = Modifiers(true, false, true, true, false, false, sides, sides, sides, sides)

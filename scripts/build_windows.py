@@ -111,9 +111,11 @@ def hosted_example(kind: str) -> Path:
     (hosted / "Cone.toml").write_text(
         manifest.replace('kind = "executable"', 'kind = "native-app"'), encoding="utf-8"
     )
-    if (hosted / "src").exists():
-        shutil.rmtree(hosted / "src")
-    shutil.copytree(source / "src", hosted / "src")
+    for directory in ("src", "platform"):
+        if (hosted / directory).exists():
+            shutil.rmtree(hosted / directory)
+        if (source / directory).is_dir():
+            shutil.copytree(source / directory, hosted / directory)
     entry = (ROOT / "native/windows/entry.scoop").read_text(encoding="utf-8")
     package = (source / "src/main.scoop").read_text(encoding="utf-8").splitlines()[0]
     (hosted / "src/entry.scoop").write_text(

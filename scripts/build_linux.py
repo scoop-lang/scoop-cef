@@ -68,6 +68,7 @@ def build_native(sdk: Path, deferred: bool) -> Path:
         "-Wl,-Bsymbolic-functions",
         "native/page.cpp",
         "native/input.cpp",
+        "native/context_menu.cpp",
         "native/runtime.cpp",
         "native/surface.cpp",
         "native/linux/platform.cpp",

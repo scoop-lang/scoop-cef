@@ -81,6 +81,8 @@ void sc_page_origin(void *handle, int32_t x, int32_t y) {
 void sc_page_focus(void *handle, int32_t focused) {
   if (auto *page = FindPage(handle)) {
     page->focused = focused != 0;
+    if (!focused)
+      page->FinishMenu();
     if (auto host = page->Host())
       host->SetFocus(page->focused);
   }
@@ -88,6 +90,8 @@ void sc_page_focus(void *handle, int32_t focused) {
 
 void sc_page_visible(void *handle, int32_t visible) {
   if (auto *page = FindPage(handle)) {
+    if (!visible)
+      page->FinishMenu();
     page->surface->SetVisible(visible != 0);
     if (auto host = page->Host()) {
       host->WasHidden(!visible);
