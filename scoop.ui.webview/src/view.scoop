@@ -17,7 +17,7 @@ import scoop.window.*
 public fun browserView(
     page: Page,
     autoFocus: Boolean = false,
-    onFrame: (BrowserPresentation) -> Unit = { _ -> Unit }
+    onFrame: (BrowserPresentation) -> Unit !{Throw<Throwable>} = { _ -> Unit }
 ): View = element(
     BrowserProps(page, autoFocus, onFrame),
     { props, scope -> BrowserElement(props, scope) }
@@ -26,7 +26,7 @@ public fun browserView(
 private struct BrowserProps(
     val page: Page,
     val autoFocus: Boolean,
-    val onFrame: (BrowserPresentation) -> Unit
+    val onFrame: (BrowserPresentation) -> Unit !{Throw<Throwable>}
 )
 
 internal fun browserExtent(value: Double): Int = if (value < 1.0) 1 else (value + 0.5).toInt()

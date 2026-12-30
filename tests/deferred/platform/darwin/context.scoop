@@ -10,7 +10,7 @@ internal const val backendName = "IOSurface"
 private struct Setup(val device: Ptr<Unit>, val queue: Ptr<Unit>, val target: Ptr<Unit>)
 
 @Extern(name = "test_setup", lib = "cef_frame_test")
-private fun setup(): Setup
+private fun setup(): Setup !{}
 
 internal fun importFrame(device: GpuDevice, frame: Frame): Image {
     @Unsafe {

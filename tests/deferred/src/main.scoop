@@ -19,19 +19,19 @@ internal struct Frame(
 )
 
 @Extern(name = "test_block", lib = "cef_frame_test")
-private fun block()
+private fun block() !{}
 
 @Extern(name = "test_take", lib = "cef_frame_test")
-private fun take(index: Int): Frame
+private fun take(index: Int): Frame !{}
 
 @Extern(name = "sc_frame_release", lib = "cef_frame_test")
-private fun release(frame: Ptr<Unit>)
+private fun release(frame: Ptr<Unit>) !{}
 
 @Extern(name = "sc_frame_visible", lib = "cef_frame_test")
-private fun visible(frame: Ptr<Unit>): Visible
+private fun visible(frame: Ptr<Unit>): Visible !{}
 
 @Extern(name = "test_progress", lib = "cef_frame_test")
-private fun progress(stage: Int): Int
+private fun progress(stage: Int): Int !{}
 
 private fun checkFrames(stage: Int) {
     @Unsafe {

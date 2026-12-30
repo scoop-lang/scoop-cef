@@ -15,7 +15,7 @@ open .build/cef-browser.app
 
 网页先收到 `contextmenu` 事件。如果网页调用了 `preventDefault()`，它可以自行显示菜单。其余情况下，WebView 在点击位置用 `scoop.window` 的原生菜单显示 CEF 提供的命令，保留禁用状态和子菜单。输入框中的撤销、剪切、复制、粘贴和全选等操作由 CEF 对当前网页执行。
 
-从 0.1.0 升级时请用 `scoop.cef` 0.1.1 配套源码重新构建应用的 `scoop_cef` 原生桥。CEF SDK 可以继续使用 158.0.7。
+升级到 0.2.0 时请用 `scoop.cef` 0.2.0 配套源码重新构建应用的 `scoop_cef` 原生桥。CEF SDK 可以继续使用 158.0.7。
 
 ## 嵌入现有应用
 
@@ -52,15 +52,18 @@ private class App(private val runtime: CefRuntime) {
                 })
                 host.attach(window, { scope -> Screen(scope, page) })
                 window.requestFocus()
-                val loop = currentEventLoop()
-                currentApplicationScope().launch {
-                    while (!cef.isClosed) {
-                        val delay = cef.pump()
-                        loop.sleep(Duration.milliseconds(if (delay < 1) 1L else delay.toLong()))
+                val loop = askOrNone<Context<EventLoop>>() ?:
+                    throw MissingContextException(Some("browser needs runWithAsyncio"))
+                handle(Context(loop)) {
+                    currentApplicationScope().launch {
+                        while (!cef.isClosed) {
+                            val delay = cef.pump()
+                            loop.sleep(Duration.milliseconds(if (delay < 1) 1L else delay.toLong()))
+                        }
                     }
-                }
-                currentApplicationScope().launch {
-                    page.setContent("<meta charset=utf-8><input placeholder='你好，Scoop'>")
+                    currentApplicationScope().launch {
+                        page.setContent("<meta charset=utf-8><input placeholder='你好，Scoop'>")
+                    }
                 }
             }
             case Window(_, WindowEvent.CloseRequested) -> active.requestExit()

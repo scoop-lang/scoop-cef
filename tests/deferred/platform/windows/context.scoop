@@ -15,7 +15,7 @@ private struct Setup(
 )
 
 @Extern(name = "test_setup", lib = "cef_frame_test")
-private fun setup(): Setup
+private fun setup(): Setup !{}
 
 internal fun importFrame(device: GpuDevice, frame: Frame): Image {
     @Unsafe {

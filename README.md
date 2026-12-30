@@ -13,7 +13,7 @@ Chromium 源码准备、延迟还帧补丁和 CEF SDK 构建由独立的 [scoop-
 
 ## 构建应用
 
-使用 Python 3.9 及以上、CMake、Scoop 0.1.14 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred-<标签>` 的顺序查找 SDK。
+使用 Python 3.9 及以上、CMake、Scoop 0.2.0-alpha.1 和目标平台的 C++ 工具链。各平台在本机构建。脚本以 `--sdk`、`CEF_ROOT`、同级 `scoop-cef-support/.build/<平台>/cef-deferred_minimal`、本地 `.build/cef-deferred-<标签>` 的顺序查找 SDK。
 
 需要异步共享 GPU 帧时使用下面的命令。没有本地 SDK 时，脚本会下载 [Scoop CEF v158.0.7-scoop.2](https://github.com/scoop-lang/scoop-cef-support/releases/tag/v158.0.7-scoop.2) 对应平台的 SDK，核对 SHA-256 并解压至 `.build/cef-deferred-v158.0.7-scoop.2`。自动下载的缓存按标签区分。旧的 `.build/cef-deferred_minimal` 仍可通过 `--sdk` 指定。
 
@@ -70,7 +70,7 @@ python scripts/build.py all
 | `MetalCopy`、`D3D12Copy` | 在原版 CEF 回调返回前完成一次 GPU 复制 |
 | `Pixels` | 传递预乘 BGRA 像素，包括 `--cpu`、Linux 官方 SDK 及 Linux 默认 Vulkan 画布 |
 
-先卸载视图或关闭 UiHost，再关闭页面和运行环境。`scoop.graphics 0.1.12` 等待 GPU 使用结束后调用 `NativeGpuImageOwner.release`，业务层无需逐帧调用 `device.drain()`。
+先卸载视图或关闭 UiHost，再关闭页面和运行环境。`scoop.graphics 0.2.0` 等待 GPU 使用结束后调用 `NativeGpuImageOwner.release`，业务层无需逐帧调用 `device.drain()`。
 
 ## 验证
 
@@ -93,7 +93,7 @@ python3 scripts/test.py --require-deferred
 
 [CI](.github/workflows/ci.yml) 在主分支推送和 PR 上分别使用上游官方 SDK 和已发布的补丁 SDK，在三个平台编译两个应用、运行两套 Cone 单测和 headless 自测。Linux 还会在虚拟桌面运行 CPU 窗口测试。两个库各自生成 Registry 候选包，在本地模拟 S3 中验证发布、重试和版本冲突。真实 GPU 的严格检查在有相应设备的桌面上运行。
 
-[Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.1.1` 或 `scoop/scoop.ui.webview/v0.1.1`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
+[Release](.github/workflows/release.yml) 的手动入口只演练打包。输入 `scoop/scoop.cef/v0.2.0` 或 `scoop/scoop.ui.webview/v0.2.0`，版本须与清单匹配。正式发布由推送对应标签触发。工作流优先复用相同提交已通过的主分支 CI。先发布 `scoop.cef`，确认 Registry 可以解析后再发布 `scoop.ui.webview`。
 
 正式上传使用仓库变量 `R2_ENDPOINT_URL`、`R2_BUCKET_NAME` 和仓库密钥 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`。缺少配置或仍为 `REPLACE_ME` 时会停止上传。构建和手动演练无需这些凭据。
 

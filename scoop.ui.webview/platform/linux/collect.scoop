@@ -29,4 +29,4 @@ private fun collectFrames(device: GpuDevice) {
 }
 
 @Extern(name = "sc_collect_frames", lib = "scoop_cef")
-private fun collectTextures(display: Ptr<Unit>)
+private fun collectTextures(display: Ptr<Unit>) !{}

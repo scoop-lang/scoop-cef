@@ -3,22 +3,22 @@ package scoop.cef
 // The bridge owns all CEF objects. Borrowed strings must be copied before
 // another call to the bridge and C-string arguments never survive a call.
 @Extern(name = "sc_initialize", lib = "scoop_cef")
-internal fun initializeCef(root: Ptr<Int8>, ui: Int): Int
+internal fun initializeCef(root: Ptr<Int8>, ui: Int): Int !{}
 
 @Extern(name = "sc_error", lib = "scoop_cef")
-private fun lastError(): Ptr<Int8>
+private fun lastError(): Ptr<Int8> !{}
 
 @Extern(name = "sc_pump", lib = "scoop_cef")
-internal fun pumpCef(): Int
+internal fun pumpCef(): Int !{}
 
 @Extern(name = "sc_shutdown", lib = "scoop_cef")
-internal fun shutdownCef(): Int
+internal fun shutdownCef(): Int !{}
 
 @Extern(name = "sc_context_create", lib = "scoop_cef")
-internal fun createContext(name: Ptr<Int8>): Ptr<Unit>?
+internal fun createContext(name: Ptr<Int8>): Ptr<Unit>? !{}
 
 @Extern(name = "sc_context_release", lib = "scoop_cef")
-internal fun releaseContext(handle: Ptr<Unit>)
+internal fun releaseContext(handle: Ptr<Unit>) !{}
 
 @Extern(name = "sc_page_create", lib = "scoop_cef")
 internal fun createPage(
@@ -27,37 +27,37 @@ internal fun createPage(
     height: Int,
     scale: Float,
     accelerated: Int
-): Ptr<Unit>?
+): Ptr<Unit>? !{}
 
 @Extern(name = "sc_page_ready", lib = "scoop_cef")
-internal fun pageReady(page: Ptr<Unit>): Int
+internal fun pageReady(page: Ptr<Unit>): Int !{}
 
 @Extern(name = "sc_page_close", lib = "scoop_cef")
-internal fun closePage(page: Ptr<Unit>)
+internal fun closePage(page: Ptr<Unit>) !{}
 
 @Extern(name = "sc_page_resize", lib = "scoop_cef")
-internal fun resizePage(page: Ptr<Unit>, width: Int, height: Int, scale: Float): Int
+internal fun resizePage(page: Ptr<Unit>, width: Int, height: Int, scale: Float): Int !{}
 
 @Extern(name = "sc_page_loaded", lib = "scoop_cef")
-internal fun pageLoaded(page: Ptr<Unit>): Int
+internal fun pageLoaded(page: Ptr<Unit>): Int !{}
 
 @Extern(name = "sc_page_url", lib = "scoop_cef")
-internal fun pageUrl(page: Ptr<Unit>): Ptr<Int8>?
+internal fun pageUrl(page: Ptr<Unit>): Ptr<Int8>? !{}
 
 @Extern(name = "sc_page_title", lib = "scoop_cef")
-internal fun pageTitle(page: Ptr<Unit>): Ptr<Int8>?
+internal fun pageTitle(page: Ptr<Unit>): Ptr<Int8>? !{}
 
 @Extern(name = "sc_page_call", lib = "scoop_cef")
-internal fun callMethod(page: Ptr<Unit>, method: Ptr<Int8>, params: Ptr<Int8>): Int
+internal fun callMethod(page: Ptr<Unit>, method: Ptr<Int8>, params: Ptr<Int8>): Int !{}
 
 @Extern(name = "sc_page_result", lib = "scoop_cef")
-internal fun callResult(page: Ptr<Unit>, id: Int): Int
+internal fun callResult(page: Ptr<Unit>, id: Int): Int !{}
 
 @Extern(name = "sc_page_json", lib = "scoop_cef")
-internal fun callJson(page: Ptr<Unit>, id: Int): Ptr<Int8>?
+internal fun callJson(page: Ptr<Unit>, id: Int): Ptr<Int8>? !{}
 
 @Extern(name = "sc_page_forget", lib = "scoop_cef")
-internal fun forgetCall(page: Ptr<Unit>, id: Int)
+internal fun forgetCall(page: Ptr<Unit>, id: Int) !{}
 
 /** CEF, DevTools or JavaScript rejected the requested operation. */
 public class CefException internal constructor(message: String) : Exception(Some(message))
