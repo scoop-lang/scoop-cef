@@ -21,13 +21,13 @@ private struct MenuEntry(
 )
 
 @Extern(name = "sc_page_menu", lib = "scoop_cef")
-private fun pageMenu(page: Ptr<Unit>): MenuRequest
+private fun pageMenu(page: Ptr<Unit>): MenuRequest !{}
 
 @Extern(name = "sc_page_menu_item", lib = "scoop_cef")
-private fun pageMenuItem(page: Ptr<Unit>, index: Int): MenuEntry
+private fun pageMenuItem(page: Ptr<Unit>, index: Int): MenuEntry !{}
 
 @Extern(name = "sc_page_menu_finish", lib = "scoop_cef")
-private fun finishMenu(page: Ptr<Unit>, serial: ULong, index: Int)
+private fun finishMenu(page: Ptr<Unit>, serial: ULong, index: Int) !{}
 
 internal fun browserMenuKind(kind: Int, checked: Boolean): MenuItemKind = when (kind) {
     1 -> MenuItemKind.Action

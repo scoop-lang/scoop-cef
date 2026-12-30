@@ -92,41 +92,47 @@ private class Browser(private val runtime: CefRuntime, private val options: Opti
                     )
                 val view = mount(host, window, page, frames)
                 window.requestFocus()
-                val loop = currentEventLoop()
+                val loop = askOrNone<Context<EventLoop>>() ?:
+                    throw MissingContextException(Some("browser needs runWithAsyncio"))
                 val app = this
-                currentApplicationScope()
-                    .launch {
-                        while (!app.runtime.isClosed) {
-                            val delay = app.runtime.pump()
-                            loop.sleep(Duration.milliseconds(if (delay < 1) 1L else delay.toLong()))
-                        }
-                    }
-                currentApplicationScope()
-                    .launch {
-                        try {
-                            if (app.options.url == "")
-                                app.page.setContent(startPage)
-                            else
-                                app.page.goto(app.options.url)
-                            if (app.options.test) {
-                                checkBrowser(
-                                    host,
-                                    active,
-                                    view,
-                                    app.page,
-                                    app.frames,
-                                    app.options.cpu
-                                )
-                                app.tested = true
-                                active.requestExit()
-                            }
-                        } catch (err: Exception) {
-                            if (window.state == WindowState.Open) {
-                                app.failure = Some(err)
-                                active.requestExit()
+                handle(Context(loop)) {
+                    currentApplicationScope()
+                        .launch {
+                            while (!app.runtime.isClosed) {
+                                val delay = app.runtime.pump()
+                                loop
+                                    .sleep(
+                                        Duration.milliseconds(if (delay < 1) 1L else delay.toLong())
+                                    )
                             }
                         }
-                    }
+                    currentApplicationScope()
+                        .launch {
+                            try {
+                                if (app.options.url == "")
+                                    app.page.setContent(startPage)
+                                else
+                                    app.page.goto(app.options.url)
+                                if (app.options.test) {
+                                    checkBrowser(
+                                        host,
+                                        active,
+                                        view,
+                                        app.page,
+                                        app.frames,
+                                        app.options.cpu
+                                    )
+                                    app.tested = true
+                                    active.requestExit()
+                                }
+                            } catch (err: Exception) {
+                                if (window.state == WindowState.Open) {
+                                    app.failure = Some(err)
+                                    active.requestExit()
+                                }
+                            }
+                        }
+                }
             }
 
             case Window(_, WindowEvent.CloseRequested) -> active.requestExit()

@@ -5,10 +5,10 @@ import scoop.platform.time.MonotonicTimeSource
 import scoop.time.Duration
 
 @Extern(name = "sc_test_expect_menu")
-private fun expectMenu(index: Int)
+private fun expectMenu(index: Int) !{}
 
 @Extern(name = "sc_test_menu_result")
-private fun menuResult(): Int
+private fun menuResult(): Int !{}
 
 private suspend fun WindowInput.nativeMenu(id: String, index: Int) {
     @Unsafe {

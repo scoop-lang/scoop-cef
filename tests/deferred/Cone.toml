@@ -28,4 +28,4 @@ when = { os = "linux" }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.graphics" = "0.1.12"
+"scoop:scoop.graphics" = "0.2.0"

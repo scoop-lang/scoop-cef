@@ -3,7 +3,7 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.cef"
-version = "0.1.1"
+version = "0.2.0"
 kind = "library"
 description = "基于 CEF 的无窗口浏览器、页面自动化和 DevTools 调用"
 categories = ["web", "automation"]
@@ -28,10 +28,10 @@ path = "tests"
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.std" = "0.1.2"
-"scoop:scoop.asyncio" = "0.1.10"
-"scoop:scoop.platform" = "0.1.9"
-"scoop:scoop.json" = "0.1.4"
+"scoop:scoop.std" = "0.2.0"
+"scoop:scoop.asyncio" = "0.2.0"
+"scoop:scoop.platform" = "0.2.0"
+"scoop:scoop.json" = "0.2.0"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"
