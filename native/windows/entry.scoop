@@ -5,12 +5,18 @@ package scoop.cef.examples
 private struct Arguments(val count: Long, val values: Ptr<Ptr<Int8>>)
 
 @Unsafe
-fun appInit(hostApi: Ptr<Unit>, outAppApi: Ptr<Unit>) {
-    val args = hostApi.cast<Arguments>().load()
-    val values = Array<String>(args.count) { index ->
-        @Unsafe {
-            return@Array String.fromCString(args.values.load(index))
+fun appInit(hostApi: Ptr<Unit>, outAppApi: Ptr<Unit>) !{} {
+    val status = try {
+        val args = hostApi.cast<Arguments>().load()
+        val values = Array<String>(args.count) { index ->
+            @Unsafe {
+                return@Array String.fromCString(args.values.load(index))
+            }
         }
+        main(values)
+    } catch (failure: Throwable) {
+        failure.printStackTrace()
+        1
     }
-    outAppApi.cast<Int>().store(main(values))
+    outAppApi.cast<Int>().store(status)
 }
